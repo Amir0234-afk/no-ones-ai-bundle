@@ -7,4 +7,5 @@ build/
 .pytest_cache/
 ROADMAP.md
 DECISIONS.md
-AUDIT_REPORT.md
+AUDIT_REPORT.md.coverage
+.coverage.*

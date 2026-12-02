@@ -69,29 +69,33 @@ uv run python -m unittest discover -s tests
 ## Known limits
 
 - JSON files (for example `settings.json`) get one notostack-owned top-level key, `_notostack`. Key order and values of other keys are kept. The file is re-serialized with `json.dumps` using the detected indent (spaces or tabs) and the trailing-newline state of the original. Non-canonical formatting (inline arrays, custom spacing, extra blank lines) is normalized on first write. Files already in canonical `json.dumps` form round-trip byte-identically.
-- Python 3.10 is the declared floor and is verified on Linux and Windows CI, macOS pending.
+- Python 3.10 is the declared floor. The test suite passes on Linux, Windows and macOS CI with Python 3.10, 3.12 and 3.14.
 - Installs are not offline. `uv tool install` fetches the build backend `uv_build==0.11.23` from PyPI. It is pinned by version, not by hash.
 - Python for notostack is not pinned by the installer. If no Python 3.10 or newer is found, uv may download a managed one.
 - The uv installer is pinned by SHA-256: `install.sh` `f2217f2fe451df47895a580143e2707b59c995186b47dfaa2e92b1aedf0dc764`, `install.ps1` `3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183`.
-- `install.sh` and `install.ps1` are not tested on macOS. `install.ps1` is tested only by its dry run on Windows CI.
+- CI runs a real install, reinstall and uninstall round trip with `install.sh` on Linux and macOS and with `install.ps1` on Windows PowerShell 5.1 and pwsh. Other shells and OS versions are not tested.
 - Phase 1 hooks must live inside Claude Code's own `hooks` key. The owned `_notostack` key does not cover them. Phase 1 needs a separate mechanism, which is not designed yet.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
 - Consent accepted by `notostack consent` is not persisted yet. Manifest writes come with `notostack install`.
 - Planned shape: `notostack install --accept-license TOOL`, repeatable. The consent library already takes a set of accepted tool names. `install` is not wired yet.
-- The tool registry ships empty. Its package data is verified only with the editable install, not a built wheel, until CI.
+- The tool registry ships empty. The CI wheel job checks that `tools.json` is in the installed wheel. `models.json` and `rules.json` are in the wheel too, but CI does not assert them.
 - `notostack doctor` reads the environment only, with no writes and no network. Its probes are `uv --version` and `node --version`, and only when a registered tool needs Node.
 - The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. Nothing creates or reads it yet.
 
 - Routing thresholds are untuned defaults, not measurements.
 - The ledger is local to one machine and one `<home>`. Counters are estimates from what was passed to `ledger record`; nothing observes real provider usage yet, and nothing calls `ledger record` automatically.
 - Header-reported remaining values are used until their reset time. Without a reset time they expire 60 seconds after they were recorded. `retry-after` blocks the model until it passes.
-- Windows are fixed, not sliding. A model with limits but no `window_seconds` is rejected. A model with no limits and no header data is treated as unlimited.
+- Windows are fixed, not sliding. A per-window request or token limit without `window_seconds` is rejected. A model with no limits and no header data is treated as unlimited.
 - If the clock goes backwards, the window resets instead of using a negative elapsed time.
 - A corrupt ledger makes `route` and `ledger show` warn and use an empty ledger without touching the file. `ledger record` copies it to `ledger.json.bad-<timestamp>`, warns, and starts a fresh ledger.
-- Writes are atomic (temp file plus `os.replace`, retried up to 5 times on Windows `PermissionError`). Concurrent `ledger record` calls are serialized by an OS lock on `ledger.json.lock` (`flock` on Unix, `msvcrt.locking` on Windows) with a 10 second timeout. Readers take no lock. The lock file is left in place. The Windows lock path is untested on real Windows until CI runs it.
+- Writes are atomic (temp file plus `os.replace`, retried up to 5 times on `PermissionError`, which Windows raises when another process has the file open). Concurrent `ledger record` calls are serialized by an OS lock on `ledger.json.lock` (`flock` on Unix, `msvcrt.locking` on Windows) with a 10 second timeout. Readers take no lock. The lock file is left in place. The lock and concurrency tests pass on Windows, macOS and Linux CI. Deleting a held lock file on Windows is not tested.
 - `ledger record` rejects a model id that is not in the catalog (exit 2) and writes nothing.
 - Do not delete `ledger.json.lock` while a `ledger record` is running. On POSIX that breaks mutual exclusion: a second writer locks the new file and both run at once.
+
+## Security
+
+Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
 ## License
 

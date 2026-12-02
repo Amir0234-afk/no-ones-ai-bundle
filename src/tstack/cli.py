@@ -1,0 +1,91 @@
+import argparse
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from tstack import __version__
+from tstack.consent import Ask, grant_consent
+from tstack.doctor import DoctorInputs, exit_code, real_inputs, render_json, render_text, run_checks
+from tstack.manifest import empty_manifest
+from tstack.registry import ToolSpec, find_tool, load_bundled_registry
+
+STUB_COMMANDS = ("install", "uninstall")
+NOT_IMPLEMENTED_EXIT_CODE = 2
+FAILURE_EXIT_CODE = 1
+
+
+@dataclass(frozen=True)
+class Context:
+    is_tty: Callable[[], bool]
+    ask: Ask
+    registry: Callable[[], tuple[ToolSpec, ...]]
+    environment: Callable[[tuple[ToolSpec, ...]], DoctorInputs]
+    clock: Callable[[], datetime]
+
+
+def default_context() -> Context:
+    return Context(
+        is_tty=lambda: sys.stdin.isatty(),
+        ask=input,
+        registry=load_bundled_registry,
+        environment=real_inputs,
+        clock=lambda: datetime.now(timezone.utc),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tstack", description="No One's AI bundle installer.")
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    for name in STUB_COMMANDS:
+        subcommands.add_parser(name, help=f"{name} (not implemented in v0.1)")
+    subcommands.add_parser("version", help="print the tstack version")
+    doctor = subcommands.add_parser("doctor", help="check the environment (read-only)")
+    doctor.add_argument("--json", action="store_true", help="print machine-readable output")
+    consent = subcommands.add_parser("consent", help="review and accept a tool's license")
+    consent.add_argument("tool")
+    consent.add_argument("--accept-license", action="store_true", help="accept without prompting")
+    return parser
+
+
+def _run_doctor(args: argparse.Namespace, context: Context) -> int:
+    checks = run_checks(context.environment(context.registry()))
+    print(render_json(checks) if args.json else render_text(checks), end="")
+    return exit_code(checks)
+
+
+def _run_consent(args: argparse.Namespace, context: Context) -> int:
+    spec = find_tool(context.registry(), args.tool)
+    if spec is None:
+        print(f"unknown tool: {args.tool}", file=sys.stderr)
+        return FAILURE_EXIT_CODE
+    interactive = not args.accept_license and context.is_tty()
+    accepted = frozenset({spec.tool}) if args.accept_license else frozenset()
+    _, granted = grant_consent(
+        empty_manifest(),
+        spec,
+        accepted=accepted,
+        ask=context.ask if interactive else None,
+        write=print,
+        clock=context.clock,
+    )
+    if not granted:
+        hint = "" if interactive else " (non-interactive: pass --accept-license to accept)"
+        print(f"declined; nothing recorded{hint}", file=sys.stderr)
+        return FAILURE_EXIT_CODE
+    print(f"accepted {spec.tool} {spec.pinned_version}; not persisted yet (manifest writes come with install)")
+    return 0
+
+
+def main(argv: list[str] | None = None, context: Context | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "version":
+        print(__version__)
+        return 0
+    active = context or default_context()
+    if args.command == "doctor":
+        return _run_doctor(args, active)
+    if args.command == "consent":
+        return _run_consent(args, active)
+    print(f"tstack {args.command}: not implemented yet", file=sys.stderr)
+    return NOT_IMPLEMENTED_EXIT_CODE

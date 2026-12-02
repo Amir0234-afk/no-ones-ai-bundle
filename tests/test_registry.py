@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from tstack.registry import RegistryError, ToolSpec, find_tool, load_bundled_registry, load_registry
+from notostack.registry import RegistryError, ToolSpec, find_tool, load_bundled_registry, load_registry
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "tool_fixture.json"
 FIXTURE_ENTRY = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))[0]

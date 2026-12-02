@@ -3,7 +3,7 @@ requires = ["uv_build==0.11.23"]
 build-backend = "uv_build"
 
 [project]
-name = "tstack"
+name = "notostack"
 version = "0.1.0"
 description = "No One's AI bundle: installer CLI for lower AI coding token use"
 readme = "README.md"
@@ -13,4 +13,4 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.scripts]
-tstack = "tstack.cli:main"
+notostack = "notostack.cli:main"

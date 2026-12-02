@@ -2,9 +2,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from tstack.textfile import apply_to_file
+from notostack.textfile import apply_to_file
 
-TSTACK_KEY = "_tstack"
+NOTOSTACK_KEY = "_notostack"
 DEFAULT_INDENT = "  "
 EMPTY_OBJECT_TEXT = "{}"
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from tstack.markers import is_valid_block_id
+from notostack.markers import is_valid_block_id
 
 SCHEMA_VERSION = 1
 PINNED_VERSION_PATTERN = re.compile(r"[0-9][0-9A-Za-z.+!-]*")

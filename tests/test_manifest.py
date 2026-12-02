@@ -2,7 +2,7 @@ import copy
 import json
 import unittest
 
-from tstack.manifest import (
+from notostack.manifest import (
     Consent,
     JsonKey,
     Manifest,
@@ -23,7 +23,7 @@ VALID_TOOL = {
     "consent": {"accepted": True, "timestamp": "2026-12-02T10:00:00+00:00"},
     "files_touched": ["~/.claude/CLAUDE.md", "~/.claude/settings.json"],
     "marked_blocks": [{"path": "~/.claude/CLAUDE.md", "block_id": "example-tool"}],
-    "json_keys": [{"path": "~/.claude/settings.json", "key": "_tstack"}],
+    "json_keys": [{"path": "~/.claude/settings.json", "key": "_notostack"}],
 }
 VALID_DATA = {"schema_version": 1, "tools": [VALID_TOOL]}
 
@@ -42,7 +42,7 @@ class ManifestRoundTripTests(unittest.TestCase):
         self.assertEqual(entry.tool, "example-tool")
         self.assertEqual(entry.consent, Consent(True, "2026-12-02T10:00:00+00:00"))
         self.assertEqual(entry.marked_blocks, (MarkedBlock("~/.claude/CLAUDE.md", "example-tool"),))
-        self.assertEqual(entry.json_keys, (JsonKey("~/.claude/settings.json", "_tstack"),))
+        self.assertEqual(entry.json_keys, (JsonKey("~/.claude/settings.json", "_notostack"),))
 
     def test_dump_then_load_is_identity(self):
         manifest = manifest_from_dict(VALID_DATA)
@@ -142,7 +142,7 @@ class ManifestValidationTests(unittest.TestCase):
         self.assertRejected(bad, "invalid block_id")
 
     def test_rejects_path_used_but_not_listed_in_same_tool(self):
-        bad = _with_tool(json_keys=[{"path": "/elsewhere/settings.json", "key": "_tstack"}])
+        bad = _with_tool(json_keys=[{"path": "/elsewhere/settings.json", "key": "_notostack"}])
         self.assertRejected(bad, "not in files_touched")
 
     def test_rejects_duplicate_marked_block(self):

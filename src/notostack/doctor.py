@@ -6,14 +6,14 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
-from tstack.registry import ToolSpec
+from notostack.registry import ToolSpec
 
 MIN_PYTHON = (3, 10)
 KNOWN_SYSTEMS = frozenset({"Linux", "Darwin", "Windows"})
 PROBE_TIMEOUT_SECONDS = 10
 UV_COMMAND = "uv"
 NODE_COMMAND = "node"
-TSTACK_COMMAND = "tstack"
+NOTOSTACK_COMMAND = "notostack"
 OK = "OK"
 WARN = "WARN"
 FAIL = "FAIL"
@@ -92,7 +92,7 @@ def run_checks(inputs: DoctorInputs) -> tuple[Check, ...]:
         check_platform(inputs.system, inputs.machine),
         check_python(inputs.python_version),
         check_uv(inputs.which, inputs.runner),
-        check_on_path(TSTACK_COMMAND, inputs.which),
+        check_on_path(NOTOSTACK_COMMAND, inputs.which),
     ]
     node = check_node(inputs.tools, inputs.which, inputs.runner)
     if node is not None:

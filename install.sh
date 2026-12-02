@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs uv 0.11.23 if missing, then tstack from this clone, then runs tstack doctor.
+# Installs uv 0.11.23 if missing, then notostack from this clone, then runs notostack doctor.
 set -eu
 
 UV_VERSION=0.11.23
@@ -7,7 +7,7 @@ UV_INSTALLER_URL=https://astral.sh/uv/0.11.23/install.sh
 UV_INSTALLER_SHA256=f2217f2fe451df47895a580143e2707b59c995186b47dfaa2e92b1aedf0dc764
 LOCAL_BIN="$HOME/.local/bin"
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-SOURCE="${TSTACK_SOURCE:-$SCRIPT_DIR}"
+SOURCE="${NOTOSTACK_SOURCE:-$SCRIPT_DIR}"
 
 ASSUME_YES=0
 DRY_RUN=0
@@ -19,9 +19,9 @@ Usage: sh install.sh [--yes] [--dry-run] [--uninstall]
 
   --yes        skip the confirmation prompt
   --dry-run    print every action without performing any
-  --uninstall  remove the tstack tool (uv is left in place)
+  --uninstall  remove the notostack tool (uv is left in place)
 
-Set TSTACK_SOURCE to install from a directory other than this clone.
+Set NOTOSTACK_SOURCE to install from a directory other than this clone.
 EOF
 }
 
@@ -83,7 +83,7 @@ confirm() {
 }
 
 path_hint() {
-    say "Add uv and tstack to your PATH by adding this line to your shell profile:"
+    say "Add uv and notostack to your PATH by adding this line to your shell profile:"
     say "  export PATH=\"$LOCAL_BIN:\$PATH\""
 }
 
@@ -112,13 +112,13 @@ plan_install() {
     say "Plan:"
     say "  1. $uv_step"
     say "  2. uv tool install --force \"$SOURCE\""
-    say "  3. run tstack doctor"
+    say "  3. run notostack doctor"
     say "Network: uv fetches the build backend uv_build==$UV_VERSION from PyPI during step 2."
 }
 
 plan_uninstall() {
     say "Plan:"
-    say "  1. uv tool uninstall tstack (if installed)"
+    say "  1. uv tool uninstall notostack (if installed)"
     say "uv is left in place."
 }
 
@@ -137,26 +137,26 @@ run_install() {
     fi
     "$uv" tool install --force "$SOURCE"
     tool_bin=$("$uv" tool dir --bin)
-    say "Running tstack doctor:"
-    if ! "$tool_bin/tstack" doctor; then
-        die "tstack doctor reported FAIL"
+    say "Running notostack doctor:"
+    if ! "$tool_bin/notostack" doctor; then
+        die "notostack doctor reported FAIL"
     fi
 }
 
 run_uninstall() {
     uv=$(find_uv || true)
     if [ -z "$uv" ]; then
-        say "tstack is not installed (uv not found)."
+        say "notostack is not installed (uv not found)."
         exit 0
     fi
     "$uv" --version >/dev/null 2>&1 || die "uv could not be executed: $uv"
     listing=$("$uv" tool list 2>&1 || true)
-    if ! printf '%s\n' "$listing" | grep -q '^tstack '; then
-        say "tstack is not installed."
+    if ! printf '%s\n' "$listing" | grep -q '^notostack '; then
+        say "notostack is not installed."
         exit 0
     fi
-    "$uv" tool uninstall tstack
-    say "tstack removed. uv was left in place."
+    "$uv" tool uninstall notostack
+    say "notostack removed. uv was left in place."
 }
 
 main() {

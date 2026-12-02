@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any
 
-from tstack.manifest import PINNED_VERSION_PATTERN
+from notostack.manifest import PINNED_VERSION_PATTERN
 
 REGISTRY_FIELDS = frozenset({"tool", "pinned_version", "license", "license_url", "needs_node"})
 BUNDLED_REGISTRY_PATH = ("data", "tools.json")
@@ -70,7 +70,7 @@ def load_registry(text: str) -> tuple[ToolSpec, ...]:
 
 
 def load_bundled_registry() -> tuple[ToolSpec, ...]:
-    resource = files("tstack").joinpath(*BUNDLED_REGISTRY_PATH)
+    resource = files("notostack").joinpath(*BUNDLED_REGISTRY_PATH)
     return load_registry(resource.read_text(encoding="utf-8"))
 
 

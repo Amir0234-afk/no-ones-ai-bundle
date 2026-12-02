@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from tstack.doctor import (
+from notostack.doctor import (
     FAIL,
     OK,
     WARN,
@@ -18,14 +18,14 @@ from tstack.doctor import (
     render_text,
     run_checks,
 )
-from tstack.registry import ToolSpec
+from notostack.registry import ToolSpec
 
 NODE_TOOL = ToolSpec("needs-node-tool", "1.0.0", "MIT", "https://example.invalid/LICENSE", True)
 PLAIN_TOOL = ToolSpec("plain-tool", "1.0.0", "MIT", "https://example.invalid/LICENSE", False)
 
 
 class FakeSystem:
-    def __init__(self, present=("uv", "tstack", "node"), outputs=None, errors=()):
+    def __init__(self, present=("uv", "notostack", "node"), outputs=None, errors=()):
         self.present = set(present)
         self.outputs = outputs or {}
         self.errors = set(errors)
@@ -92,8 +92,8 @@ class UvTests(unittest.TestCase):
 
 class PathTests(unittest.TestCase):
     def test_found_and_missing(self):
-        self.assertEqual(check_on_path("tstack", FakeSystem().which).status, OK)
-        self.assertEqual(check_on_path("tstack", FakeSystem(present=()).which).status, WARN)
+        self.assertEqual(check_on_path("notostack", FakeSystem().which).status, OK)
+        self.assertEqual(check_on_path("notostack", FakeSystem(present=()).which).status, WARN)
 
 
 class NodeTests(unittest.TestCase):
@@ -131,7 +131,7 @@ class RunChecksTests(unittest.TestCase):
     def test_default_checks_without_node_tools(self):
         system = FakeSystem(outputs=_default_outputs())
         checks = run_checks(self._inputs(system, tools=(PLAIN_TOOL,)))
-        self.assertEqual([check.name for check in checks], ["platform", "python", "uv", "tstack on PATH"])
+        self.assertEqual([check.name for check in checks], ["platform", "python", "uv", "notostack on PATH"])
 
     def test_node_check_added_when_tool_needs_it(self):
         system = FakeSystem(outputs=_default_outputs())

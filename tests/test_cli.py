@@ -7,10 +7,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tstack import __version__
-from tstack.cli import NOT_IMPLEMENTED_EXIT_CODE, STUB_COMMANDS, Context, main
-from tstack.doctor import DoctorInputs
-from tstack.registry import load_registry
+from notostack import __version__
+from notostack.cli import NOT_IMPLEMENTED_EXIT_CODE, STUB_COMMANDS, Context, main
+from notostack.doctor import DoctorInputs
+from notostack.registry import load_registry
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "tool_fixture.json"
 FIXED_NOW = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
@@ -72,7 +72,7 @@ class CliBasicsTests(unittest.TestCase):
 
     def test_entry_point_module_runs(self):
         result = subprocess.run(
-            [sys.executable, "-c", "import sys; from tstack.cli import main; sys.exit(main(['version']))"],
+            [sys.executable, "-c", "import sys; from notostack.cli import main; sys.exit(main(['version']))"],
             capture_output=True,
             text=True,
             check=False,
@@ -97,7 +97,7 @@ class DoctorCommandTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(
             {check["name"] for check in payload["checks"]},
-            {"platform", "python", "uv", "tstack on PATH", "node"},
+            {"platform", "python", "uv", "notostack on PATH", "node"},
         )
 
     def test_fail_gives_exit_one(self):

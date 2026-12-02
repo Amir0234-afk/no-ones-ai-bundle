@@ -42,9 +42,9 @@ jobs:
       - name: Check installed package
         working-directory: ${{ runner.temp }}
         run: |
-          "$RUNNER_TEMP/wheel-venv/bin/tstack" version
-          "$RUNNER_TEMP/wheel-venv/bin/tstack" doctor
-          "$RUNNER_TEMP/wheel-venv/bin/python" -c "from importlib.resources import files; assert files('tstack').joinpath('data', 'tools.json').is_file(), 'tools.json missing from installed wheel'"
+          "$RUNNER_TEMP/wheel-venv/bin/notostack" version
+          "$RUNNER_TEMP/wheel-venv/bin/notostack" doctor
+          "$RUNNER_TEMP/wheel-venv/bin/python" -c "from importlib.resources import files; assert files('notostack').joinpath('data', 'tools.json').is_file(), 'tools.json missing from installed wheel'"
 
   install:
     name: install (${{ matrix.os }}, ${{ matrix.shell }})
@@ -146,18 +146,18 @@ jobs:
         shell: bash
         run: |
           [ "$(uv --version | cut -d ' ' -f 2)" = "0.11.23" ] || { echo "unexpected uv version: $(uv --version)" >&2; exit 1; }
-          [ "$(tstack version)" = "0.1.0" ] || { echo "unexpected tstack version: $(tstack version)" >&2; exit 1; }
-          tstack doctor
+          [ "$(notostack version)" = "0.1.0" ] || { echo "unexpected notostack version: $(notostack version)" >&2; exit 1; }
+          notostack doctor
 
       - name: Verify versions and doctor (windows)
         if: matrix.shell != 'bash'
         run: |
           $uvVersion = (& uv --version).Split(' ')[1]
           if ($uvVersion -ne '0.11.23') { throw "unexpected uv version: $uvVersion" }
-          $tstackVersion = (& tstack version).Trim()
-          if ($tstackVersion -ne '0.1.0') { throw "unexpected tstack version: $tstackVersion" }
-          & tstack doctor
-          if ($LASTEXITCODE -ne 0) { throw "tstack doctor exited $LASTEXITCODE" }
+          $notostackVersion = (& notostack version).Trim()
+          if ($notostackVersion -ne '0.1.0') { throw "unexpected notostack version: $notostackVersion" }
+          & notostack doctor
+          if ($LASTEXITCODE -ne 0) { throw "notostack doctor exited $LASTEXITCODE" }
 
       - name: Install again (unix, idempotent reinstall)
         if: matrix.shell == 'bash'
@@ -206,8 +206,8 @@ jobs:
         run: |
           sh install.sh --uninstall --yes
           bin_dir=$(uv tool dir --bin)
-          if [ -e "$bin_dir/tstack" ]; then
-            echo "tstack still present in $bin_dir" >&2
+          if [ -e "$bin_dir/notostack" ]; then
+            echo "notostack still present in $bin_dir" >&2
             exit 1
           fi
           uv --version
@@ -218,7 +218,7 @@ jobs:
           ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall -Yes
           if ($LASTEXITCODE -ne 0) { throw "uninstall exited $LASTEXITCODE" }
           $binDir = (& uv tool dir --bin).Trim()
-          if (Test-Path -LiteralPath (Join-Path $binDir 'tstack.exe')) { throw "tstack.exe still present in $binDir" }
+          if (Test-Path -LiteralPath (Join-Path $binDir 'notostack.exe')) { throw "notostack.exe still present in $binDir" }
           & uv --version
           if ($LASTEXITCODE -ne 0) { throw 'uv is missing after uninstall' }
 
@@ -229,8 +229,8 @@ jobs:
           out=$(sh install.sh --uninstall --yes 2>&1)
           echo "$out"
           case "$out" in
-            *"tstack is not installed"*) ;;
-            *) echo "expected 'tstack is not installed'" >&2; exit 1 ;;
+            *"notostack is not installed"*) ;;
+            *) echo "expected 'notostack is not installed'" >&2; exit 1 ;;
           esac
 
       - name: Uninstall again reports not installed (windows)
@@ -240,4 +240,4 @@ jobs:
           $out =& ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall -Yes 2>&1
           $out | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { throw "second uninstall exited $LASTEXITCODE" }
-          if (-not ($out -match 'tstack is not installed')) { throw "expected 'tstack is not installed'" }
+          if (-not ($out -match 'notostack is not installed')) { throw "expected 'notostack is not installed'" }

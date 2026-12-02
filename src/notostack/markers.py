@@ -2,10 +2,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from tstack.textfile import apply_to_file
+from notostack.textfile import apply_to_file
 
 BLOCK_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
-MARKER_TAG = "tstack"
+MARKER_TAG = "notostack"
 
 
 class BlockError(ValueError):
@@ -54,7 +54,7 @@ def _find_block(lines: list[str], block_id: str, style: MarkerStyle) -> tuple[in
     if not starts and not ends:
         return None
     if len(starts) != 1 or len(ends) != 1 or starts[0] > ends[0]:
-        raise BlockError(f"malformed tstack block {block_id!r}")
+        raise BlockError(f"malformed notostack block {block_id!r}")
     return starts[0], ends[0]
 
 
@@ -71,7 +71,7 @@ def _render_block(
 
 def _check_body(block_id: str, body: str, style: MarkerStyle) -> None:
     if not is_valid_block_id(block_id):
-        raise BlockError(f"invalid tstack block id {block_id!r}")
+        raise BlockError(f"invalid notostack block id {block_id!r}")
     markers = {_begin_line(block_id, style), _end_line(block_id, style)}
     if any(line in markers for line in body.splitlines()):
         raise BlockError(f"block body contains its own marker for {block_id!r}")

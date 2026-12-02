@@ -4,11 +4,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from tstack import __version__
-from tstack.consent import Ask, grant_consent
-from tstack.doctor import DoctorInputs, exit_code, real_inputs, render_json, render_text, run_checks
-from tstack.manifest import empty_manifest
-from tstack.registry import ToolSpec, find_tool, load_bundled_registry
+from notostack import __version__
+from notostack.consent import Ask, grant_consent
+from notostack.doctor import DoctorInputs, exit_code, real_inputs, render_json, render_text, run_checks
+from notostack.manifest import empty_manifest
+from notostack.registry import ToolSpec, find_tool, load_bundled_registry
 
 STUB_COMMANDS = ("install", "uninstall")
 NOT_IMPLEMENTED_EXIT_CODE = 2
@@ -35,11 +35,11 @@ def default_context() -> Context:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tstack", description="No One's AI bundle installer.")
+    parser = argparse.ArgumentParser(prog="notostack", description="No One's AI bundle installer.")
     subcommands = parser.add_subparsers(dest="command", required=True)
     for name in STUB_COMMANDS:
         subcommands.add_parser(name, help=f"{name} (not implemented in v0.1)")
-    subcommands.add_parser("version", help="print the tstack version")
+    subcommands.add_parser("version", help="print the notostack version")
     doctor = subcommands.add_parser("doctor", help="check the environment (read-only)")
     doctor.add_argument("--json", action="store_true", help="print machine-readable output")
     consent = subcommands.add_parser("consent", help="review and accept a tool's license")
@@ -87,5 +87,5 @@ def main(argv: list[str] | None = None, context: Context | None = None) -> int:
         return _run_doctor(args, active)
     if args.command == "consent":
         return _run_consent(args, active)
-    print(f"tstack {args.command}: not implemented yet", file=sys.stderr)
+    print(f"notostack {args.command}: not implemented yet", file=sys.stderr)
     return NOT_IMPLEMENTED_EXIT_CODE

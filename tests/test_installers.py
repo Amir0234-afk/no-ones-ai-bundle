@@ -17,7 +17,7 @@ def _isolated_env(home: Path, extra_path: str = "") -> dict[str, str]:
     env = dict(os.environ)
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
-    env["TSTACK_HOME"] = str(home / ".tstack-test")
+    env["NOTOSTACK_HOME"] = str(home / ".notostack-test")
     if extra_path:
         env["PATH"] = extra_path + os.pathsep + env.get("PATH", "")
     return env
@@ -107,7 +107,7 @@ class InstallShTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("uv tool uninstall tstack", result.stdout)
+            self.assertIn("uv tool uninstall notostack", result.stdout)
 
     def _run_uninstall_with_stub(self, list_stdout, list_stderr, list_status):
         with tempfile.TemporaryDirectory() as tmp:
@@ -129,17 +129,17 @@ class InstallShTests(unittest.TestCase):
     def test_uninstall_with_no_tools_installed_exits_zero_without_uninstalling(self):
         result, uninstall_called = self._run_uninstall_with_stub("", "error: No tools installed\n", 1)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("tstack is not installed", result.stdout)
+        self.assertIn("notostack is not installed", result.stdout)
         self.assertFalse(uninstall_called)
 
     def test_uninstall_with_only_other_tools_reports_not_installed(self):
         result, uninstall_called = self._run_uninstall_with_stub("ruff v0.1.0\n- ruff\n", "", 0)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("tstack is not installed", result.stdout)
+        self.assertIn("notostack is not installed", result.stdout)
         self.assertFalse(uninstall_called)
 
-    def test_uninstall_runs_uv_uninstall_when_tstack_is_listed(self):
-        result, uninstall_called = self._run_uninstall_with_stub("tstack v0.1.0\n- tstack\n", "", 0)
+    def test_uninstall_runs_uv_uninstall_when_notostack_is_listed(self):
+        result, uninstall_called = self._run_uninstall_with_stub("notostack v0.1.0\n- notostack\n", "", 0)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("uv was left in place", result.stdout)
         self.assertTrue(uninstall_called)
@@ -189,8 +189,8 @@ class InstallPs1Tests(unittest.TestCase):
             self.assertIn("Dry run: nothing was changed.", result.stdout)
             entries = {entry.name for entry in home.iterdir()}
             self.assertNotIn(".local", entries)
-            self.assertNotIn(".tstack", entries)
-            self.assertFalse(Path(_isolated_env(home)["TSTACK_HOME"]).exists())
+            self.assertNotIn(".notostack", entries)
+            self.assertFalse(Path(_isolated_env(home)["NOTOSTACK_HOME"]).exists())
 
     def test_redirected_stdin_without_yes_exits_one_without_prompting(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -234,7 +234,7 @@ class InstallPs1Tests(unittest.TestCase):
                 timeout=PS_TIMEOUT_SECONDS,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("tstack is not installed", result.stdout)
+            self.assertIn("notostack is not installed", result.stdout)
             self.assertFalse(marker.exists())
 
 

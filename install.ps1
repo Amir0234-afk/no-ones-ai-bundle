@@ -1,4 +1,4 @@
-# Installs uv 0.11.23 if missing, then tstack from this clone, then runs tstack doctor.
+# Installs uv 0.11.23 if missing, then notostack from this clone, then runs notostack doctor.
 param(
     [switch]$Yes,
     [switch]$DryRun,
@@ -12,8 +12,8 @@ $UvInstallerUrl = 'https://astral.sh/uv/0.11.23/install.ps1'
 $UvInstallerSha256 = '3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183'
 $LocalBin = Join-Path $env:USERPROFILE '.local\bin'
 $LocalUv = Join-Path $LocalBin 'uv.exe'
-if ($env:TSTACK_SOURCE) {
-    $Source = $env:TSTACK_SOURCE
+if ($env:NOTOSTACK_SOURCE) {
+    $Source = $env:NOTOSTACK_SOURCE
 } else {
     $Source = $PSScriptRoot
 }
@@ -34,7 +34,7 @@ function Test-UvOnPath {
 }
 
 function Show-PathHint {
-    Write-Host 'Add this directory to your user PATH so uv and tstack resolve:'
+    Write-Host 'Add this directory to your user PATH so uv and notostack resolve:'
     Write-Host "  $LocalBin"
 }
 
@@ -56,13 +56,13 @@ function Show-InstallPlan {
     Write-Host 'Plan:'
     Write-Host "  1. $uvStep"
     Write-Host "  2. uv tool install --force `"$Source`""
-    Write-Host '  3. run tstack doctor'
+    Write-Host '  3. run notostack doctor'
     Write-Host "Network: uv fetches the build backend uv_build==$UvVersion from PyPI during step 2."
 }
 
 function Show-UninstallPlan {
     Write-Host 'Plan:'
-    Write-Host '  1. uv tool uninstall tstack (if installed)'
+    Write-Host '  1. uv tool uninstall notostack (if installed)'
     Write-Host 'uv is left in place.'
 }
 
@@ -104,17 +104,17 @@ function Invoke-Install {
     }
     Invoke-Checked { & $uv tool install --force $Source } 'uv tool install failed'
     $toolBin = (& $uv tool dir --bin).Trim()
-    Write-Host 'Running tstack doctor:'
-    & (Join-Path $toolBin 'tstack.exe') doctor
+    Write-Host 'Running notostack doctor:'
+    & (Join-Path $toolBin 'notostack.exe') doctor
     if ($LASTEXITCODE -ne 0) {
-        throw 'tstack doctor reported FAIL'
+        throw 'notostack doctor reported FAIL'
     }
 }
 
 function Invoke-Uninstall {
     $uv = Find-Uv
     if (-not $uv) {
-        Write-Host 'tstack is not installed (uv not found).'
+        Write-Host 'notostack is not installed (uv not found).'
         return
     }
     $ErrorActionPreference = 'Continue'
@@ -123,12 +123,12 @@ function Invoke-Uninstall {
         throw "uv could not be executed: $uv"
     }
     $listing = @(& $uv tool list 2>&1 | ForEach-Object { "$_" })
-    if (-not ($listing | Where-Object { $_ -match '^tstack ' })) {
-        Write-Host 'tstack is not installed.'
+    if (-not ($listing | Where-Object { $_ -match '^notostack ' })) {
+        Write-Host 'notostack is not installed.'
         return
     }
-    Invoke-Checked { & $uv tool uninstall tstack } 'uv tool uninstall failed'
-    Write-Host 'tstack removed. uv was left in place.'
+    Invoke-Checked { & $uv tool uninstall notostack } 'uv tool uninstall failed'
+    Write-Host 'notostack removed. uv was left in place.'
 }
 
 function Confirm-Plan {

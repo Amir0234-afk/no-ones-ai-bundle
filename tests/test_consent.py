@@ -2,9 +2,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tstack.consent import grant_consent, has_consent, is_accepted_answer, record_consent
-from tstack.manifest import dump_manifest, empty_manifest, load_manifest
-from tstack.registry import ToolSpec, load_registry
+from notostack.consent import grant_consent, has_consent, is_accepted_answer, record_consent
+from notostack.manifest import dump_manifest, empty_manifest, load_manifest
+from notostack.registry import ToolSpec, load_registry
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "tool_fixture.json"
 FIXED_NOW = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)

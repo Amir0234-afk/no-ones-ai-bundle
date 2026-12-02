@@ -2,8 +2,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from tstack.manifest import Consent, Manifest, ToolEntry
-from tstack.registry import ToolSpec
+from notostack.manifest import Consent, Manifest, ToolEntry
+from notostack.registry import ToolSpec
 
 ACCEPT_ANSWERS = frozenset({"yes", "y"})
 PROMPT_TEXT = "Accept this license? [y/N] "

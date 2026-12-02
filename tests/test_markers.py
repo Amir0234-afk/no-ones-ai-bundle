@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tstack.markers import (
+from notostack.markers import (
     HASH_STYLE,
     HTML_STYLE,
     BlockError,
@@ -43,35 +43,35 @@ class InsertTests(unittest.TestCase):
         result = upsert_block("", BLOCK_ID, "line one\nline two\n")
         self.assertEqual(
             result,
-            "# tstack:begin example-tool\nline one\nline two\n# tstack:end example-tool\n",
+            "# notostack:begin example-tool\nline one\nline two\n# notostack:end example-tool\n",
         )
 
     def test_insert_appends_after_user_content(self):
         result = upsert_block("user line\n", BLOCK_ID, "body\n")
-        self.assertTrue(result.startswith("user line\n# tstack:begin"))
+        self.assertTrue(result.startswith("user line\n# notostack:begin"))
 
     def test_insert_into_file_without_final_newline_keeps_it_that_way(self):
         result = upsert_block("user line", BLOCK_ID, "body\n")
-        self.assertTrue(result.startswith("user line\n# tstack:begin"))
+        self.assertTrue(result.startswith("user line\n# notostack:begin"))
         self.assertFalse(result.endswith("\n"))
 
     def test_crlf_file_gets_crlf_block(self):
         result = upsert_block("a\r\nb\r\n", BLOCK_ID, "body\n")
-        self.assertEqual(result, "a\r\nb\r\n# tstack:begin example-tool\r\nbody\r\n# tstack:end example-tool\r\n")
+        self.assertEqual(result, "a\r\nb\r\n# notostack:begin example-tool\r\nbody\r\n# notostack:end example-tool\r\n")
 
     def test_html_style_markers(self):
         result = upsert_block("", BLOCK_ID, "body\n", HTML_STYLE)
-        self.assertEqual(result, "<!-- tstack:begin example-tool -->\nbody\n<!-- tstack:end example-tool -->\n")
+        self.assertEqual(result, "<!-- notostack:begin example-tool -->\nbody\n<!-- notostack:end example-tool -->\n")
 
 
 class UpdateAndRemoveTests(unittest.TestCase):
     def test_update_replaces_only_block_content_in_place(self):
-        before = "top\n# tstack:begin example-tool\nold\n# tstack:end example-tool\nbottom\n"
+        before = "top\n# notostack:begin example-tool\nold\n# notostack:end example-tool\nbottom\n"
         after = upsert_block(before, BLOCK_ID, "new\n")
-        self.assertEqual(after, "top\n# tstack:begin example-tool\nnew\n# tstack:end example-tool\nbottom\n")
+        self.assertEqual(after, "top\n# notostack:begin example-tool\nnew\n# notostack:end example-tool\nbottom\n")
 
     def test_remove_deletes_block_and_nothing_else(self):
-        before = "top\n# tstack:begin example-tool\nold\n# tstack:end example-tool\nbottom\n"
+        before = "top\n# notostack:begin example-tool\nold\n# notostack:end example-tool\nbottom\n"
         self.assertEqual(remove_block(before, BLOCK_ID), "top\nbottom\n")
 
     def test_remove_when_absent_is_noop(self):
@@ -84,14 +84,14 @@ class UpdateAndRemoveTests(unittest.TestCase):
 
     def test_empty_body_block(self):
         block = upsert_block("x\n", BLOCK_ID, "")
-        self.assertEqual(block, "x\n# tstack:begin example-tool\n# tstack:end example-tool\n")
+        self.assertEqual(block, "x\n# notostack:begin example-tool\n# notostack:end example-tool\n")
         self.assertEqual(remove_block(block, BLOCK_ID), "x\n")
 
 
 class ValidationTests(unittest.TestCase):
     def test_rejects_body_containing_own_marker(self):
         with self.assertRaises(BlockError):
-            upsert_block("", BLOCK_ID, "# tstack:end example-tool\n")
+            upsert_block("", BLOCK_ID, "# notostack:end example-tool\n")
 
     def test_rejects_invalid_block_id(self):
         for bad in ("", "has space", "new\nline"):
@@ -100,10 +100,10 @@ class ValidationTests(unittest.TestCase):
 
     def test_rejects_begin_without_end(self):
         with self.assertRaises(BlockError):
-            upsert_block("# tstack:begin example-tool\nx\n", BLOCK_ID, "body\n")
+            upsert_block("# notostack:begin example-tool\nx\n", BLOCK_ID, "body\n")
 
     def test_rejects_end_before_begin(self):
-        text = "# tstack:end example-tool\n# tstack:begin example-tool\n"
+        text = "# notostack:end example-tool\n# notostack:begin example-tool\n"
         with self.assertRaises(BlockError):
             remove_block(text, BLOCK_ID)
 
@@ -115,10 +115,10 @@ class ValidationTests(unittest.TestCase):
     def test_malformed_block_leaves_file_untouched_on_disk(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "env"
-            path.write_bytes(b"KEEP=1\n# tstack:begin example-tool\n")
+            path.write_bytes(b"KEEP=1\n# notostack:begin example-tool\n")
             with self.assertRaises(BlockError):
                 upsert_block_in_file(path, BLOCK_ID, "body\n")
-            self.assertEqual(path.read_bytes(), b"KEEP=1\n# tstack:begin example-tool\n")
+            self.assertEqual(path.read_bytes(), b"KEEP=1\n# notostack:begin example-tool\n")
 
 
 class PropertyTests(unittest.TestCase):

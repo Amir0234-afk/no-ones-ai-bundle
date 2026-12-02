@@ -49,6 +49,9 @@ jobs:
   install:
     name: install (${{ matrix.os }}, ${{ matrix.shell }})
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -80,7 +83,6 @@ jobs:
 
       - name: Assert uv is not on PATH (windows)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           $uv = Get-Command uv -ErrorAction SilentlyContinue
           if ($uv) {
@@ -113,7 +115,6 @@ jobs:
 
       - name: Snapshot User PATH (windows, before)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           $value = [Environment]::GetEnvironmentVariable('Path', 'User')
           if ($null -eq $value) { $value = 'missing' }
@@ -126,7 +127,6 @@ jobs:
 
       - name: Install (windows, first run)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
@@ -138,7 +138,6 @@ jobs:
 
       - name: Add uv bin directory to PATH for later steps (windows)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           [IO.File]::AppendAllText($env:GITHUB_PATH, (Join-Path $env:USERPROFILE '.local\bin') + "`n")
 
@@ -152,7 +151,6 @@ jobs:
 
       - name: Verify versions and doctor (windows)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           $uvVersion = (& uv --version).Split(' ')[1]
           if ($uvVersion -ne '0.11.23') { throw "unexpected uv version: $uvVersion" }
@@ -168,7 +166,6 @@ jobs:
 
       - name: Install again (windows, idempotent reinstall)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
@@ -195,7 +192,6 @@ jobs:
 
       - name: Verify User PATH is unchanged (windows)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           $value = [Environment]::GetEnvironmentVariable('Path', 'User')
           if ($null -eq $value) { $value = 'missing' }
@@ -218,7 +214,6 @@ jobs:
 
       - name: Uninstall and check tool is gone (windows)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall -Yes
           if ($LASTEXITCODE -ne 0) { throw "uninstall exited $LASTEXITCODE" }
@@ -240,7 +235,6 @@ jobs:
 
       - name: Uninstall again reports not installed (windows)
         if: matrix.shell != 'bash'
-        shell: ${{ matrix.shell }}
         run: |
           $ErrorActionPreference = 'Continue'
           $out =& ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall -Yes 2>&1

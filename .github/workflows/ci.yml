@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        run: pipx install uv==0.11.23
+      - name: Unit tests
+        run: uv run --python ${{ matrix.python }} python -m unittest discover -s tests
+
+  wheel:
+    name: built wheel (ubuntu-latest, python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        run: pipx install uv==0.11.23
+      - name: Build wheel
+        run: uv build --out-dir dist
+      - name: Install wheel into a fresh venv outside the repo
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/wheel-venv"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" dist/*.whl
+      - name: Check installed package
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/wheel-venv/bin/tstack" version
+          "$RUNNER_TEMP/wheel-venv/bin/tstack" doctor
+          "$RUNNER_TEMP/wheel-venv/bin/python" -c "from importlib.resources import files; assert files('tstack').joinpath('data', 'tools.json').is_file(), 'tools.json missing from installed wheel'"

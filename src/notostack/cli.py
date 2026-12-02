@@ -1,14 +1,19 @@
 import argparse
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 from notostack import __version__
 from notostack.consent import Ask, grant_consent
 from notostack.doctor import DoctorInputs, exit_code, real_inputs, render_json, render_text, run_checks
 from notostack.manifest import empty_manifest
+from notostack.paths import notostack_home
 from notostack.registry import ToolSpec, find_tool, load_bundled_registry
+from notostack.routing_cli import add_parsers as add_routing_parsers
+from notostack.routing_cli import run as run_routing
 
 STUB_COMMANDS = ("install", "uninstall")
 NOT_IMPLEMENTED_EXIT_CODE = 2
@@ -22,6 +27,8 @@ class Context:
     registry: Callable[[], tuple[ToolSpec, ...]]
     environment: Callable[[tuple[ToolSpec, ...]], DoctorInputs]
     clock: Callable[[], datetime]
+    home: Callable[[], Path] = notostack_home
+    epoch: Callable[[], float] = time.time
 
 
 def default_context() -> Context:
@@ -45,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     consent = subcommands.add_parser("consent", help="review and accept a tool's license")
     consent.add_argument("tool")
     consent.add_argument("--accept-license", action="store_true", help="accept without prompting")
+    add_routing_parsers(subcommands)
     return parser
 
 
@@ -87,5 +95,7 @@ def main(argv: list[str] | None = None, context: Context | None = None) -> int:
         return _run_doctor(args, active)
     if args.command == "consent":
         return _run_consent(args, active)
+    if args.command in ("route", "ledger"):
+        return run_routing(args, active.home(), active.epoch())
     print(f"notostack {args.command}: not implemented yet", file=sys.stderr)
     return NOT_IMPLEMENTED_EXIT_CODE

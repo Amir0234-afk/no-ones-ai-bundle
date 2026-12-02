@@ -1,0 +1,105 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from notostack.catalog import TASK_TYPES, TIERS, CatalogError, Model, Rule
+from notostack.ledger import Ledger, Remaining, remaining
+
+SKIP_NO_MODELS = "no models"
+SKIP_NONE_FIT = "none fit size"
+SKIP_NO_BUDGET = "no budget"
+RANK_UNLIMITED = 3
+RANK_FRACTION = 2
+RANK_RAW_TOKENS = 1
+RANK_RAW_REQUESTS = 0
+
+
+class RouteError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Decision:
+    tier: str
+    model_id: str
+    reason: str
+    skipped: tuple[tuple[str, str], ...]
+
+
+class NoRoute(Exception):
+    def __init__(self, reason: str, skipped: tuple[tuple[str, str], ...]) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.skipped = skipped
+
+
+def next_tier(tier: str) -> str | None:
+    if tier not in TIERS:
+        raise ValueError(f"unknown tier {tier!r}")
+    position = TIERS.index(tier) + 1
+    return TIERS[position] if position < len(TIERS) else None
+
+
+def _match_rule(task_type: str, size_tokens: int, rules: Sequence[Rule]) -> Rule:
+    for rule in rules:
+        if rule.task_type == task_type and (rule.max_size_tokens is None or size_tokens <= rule.max_size_tokens):
+            return rule
+    raise CatalogError(f"no rule matches task type {task_type!r} at size {size_tokens}")
+
+
+def _rank(model: Model, budget: Remaining) -> tuple[int, float]:
+    limits = model.limits
+    fractions = []
+    if budget.requests is not None and limits and limits.requests_per_window:
+        fractions.append(min(1.0, budget.requests / limits.requests_per_window))
+    if budget.tokens is not None and limits and limits.tokens_per_window:
+        fractions.append(min(1.0, budget.tokens / limits.tokens_per_window))
+    if fractions:
+        return (RANK_FRACTION, min(fractions))
+    if budget.tokens is not None:
+        return (RANK_RAW_TOKENS, float(budget.tokens))
+    if budget.requests is not None:
+        return (RANK_RAW_REQUESTS, float(budget.requests))
+    return (RANK_UNLIMITED, 0.0)
+
+
+def _pick(models: Sequence[Model], size_tokens: int, ledger: Ledger, now: float) -> tuple[Model | None, str]:
+    if not models:
+        return None, SKIP_NO_MODELS
+    fitting = [m for m in models if m.context_tokens is None or size_tokens <= m.context_tokens]
+    if not fitting:
+        return None, SKIP_NONE_FIT
+    budgets = [(m, remaining(ledger, m, now)) for m in fitting]
+    usable = [(m, budget) for m, budget in budgets if budget.usable]
+    if not usable:
+        return None, SKIP_NO_BUDGET
+    best = max(usable, key=lambda pair: _rank(*pair))
+    return best[0], ""
+
+
+def _describe(rule: Rule, skipped: Sequence[tuple[str, str]]) -> str:
+    text = f"rule {rule.id}"
+    if skipped:
+        text += "; skipped " + ", ".join(f"{tier} ({why})" for tier, why in skipped)
+    return text
+
+
+def route(
+    task_type: str,
+    size_tokens: int,
+    catalog: Sequence[Model],
+    rules: Sequence[Rule],
+    ledger: Ledger,
+    now: float,
+) -> Decision:
+    if task_type not in TASK_TYPES:
+        raise RouteError(f"unknown task type {task_type!r}; expected one of {list(TASK_TYPES)}")
+    if isinstance(size_tokens, bool) or not isinstance(size_tokens, int) or size_tokens < 0:
+        raise RouteError("size must be a non-negative integer")
+    rule = _match_rule(task_type, size_tokens, rules)
+    skipped: list[tuple[str, str]] = []
+    for tier in TIERS[TIERS.index(rule.min_tier) :]:
+        chosen, why = _pick([m for m in catalog if m.tier == tier], size_tokens, ledger, now)
+        if chosen is not None:
+            return Decision(tier, chosen.id, _describe(rule, skipped), tuple(skipped))
+        skipped.append((tier, why))
+    raise NoRoute(f"{_describe(rule, skipped)}; no tier has a usable model", tuple(skipped))

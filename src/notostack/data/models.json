@@ -1,0 +1,5 @@
+[
+  {"id": "haiku", "tier": "haiku", "provider": "anthropic"},
+  {"id": "sonnet", "tier": "sonnet", "provider": "anthropic"},
+  {"id": "opus", "tier": "opus", "provider": "anthropic"}
+]

@@ -1,0 +1,187 @@
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+TIERS = ("local", "free", "haiku", "sonnet", "opus")
+TASK_TYPES = ("trivial", "explain", "edit", "debug", "review", "refactor", "design")
+MODELS_FILENAME = "models.json"
+RULES_FILENAME = "rules.json"
+MODEL_FIELDS = frozenset({"id", "tier", "provider", "context_tokens", "limits"})
+MODEL_REQUIRED = frozenset({"id", "tier", "provider"})
+LIMIT_FIELDS = frozenset({"requests_per_window", "tokens_per_window", "window_seconds"})
+RULE_FIELDS = frozenset({"id", "task_type", "max_size_tokens", "min_tier"})
+RULE_REQUIRED = frozenset({"id", "task_type", "min_tier"})
+
+Warn = Callable[[str], None]
+
+
+class CatalogError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Limits:
+    requests_per_window: int | None
+    tokens_per_window: int | None
+    window_seconds: int | None
+
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    tier: str
+    provider: str
+    context_tokens: int | None
+    limits: Limits | None
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    task_type: str
+    max_size_tokens: int | None
+    min_tier: str
+
+
+def _int(value: Any, where: str, minimum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise CatalogError(f"{where} must be an integer >= {minimum}")
+    return value
+
+
+def _optional_int(entry: dict[str, Any], key: str, where: str, minimum: int) -> int | None:
+    if key not in entry:
+        return None
+    return _int(entry[key], f"{where}.{key}", minimum)
+
+
+def _text(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise CatalogError(f"{where} must be a non-empty string")
+    return value
+
+
+def _check_fields(entry: Any, allowed: frozenset[str], required: frozenset[str], where: str) -> dict[str, Any]:
+    if not isinstance(entry, dict):
+        raise CatalogError(f"{where} must be an object")
+    missing = required - entry.keys()
+    unknown = entry.keys() - allowed
+    if missing:
+        raise CatalogError(f"{where} is missing fields: {sorted(missing)}")
+    if unknown:
+        raise CatalogError(f"{where} has unknown fields: {sorted(unknown)}")
+    return entry
+
+
+def _parse_limits(value: Any, where: str) -> Limits:
+    entry = _check_fields(value, LIMIT_FIELDS, frozenset(), where)
+    limits = Limits(
+        requests_per_window=_optional_int(entry, "requests_per_window", where, 1),
+        tokens_per_window=_optional_int(entry, "tokens_per_window", where, 1),
+        window_seconds=_optional_int(entry, "window_seconds", where, 1),
+    )
+    counted = limits.requests_per_window is not None or limits.tokens_per_window is not None
+    if counted and limits.window_seconds is None:
+        raise CatalogError(f"{where} needs window_seconds when a per-window limit is set")
+    return limits
+
+
+def _parse_model(value: Any, index: int) -> Model:
+    where = f"model {index}"
+    entry = _check_fields(value, MODEL_FIELDS, MODEL_REQUIRED, where)
+    tier = _text(entry["tier"], f"{where}.tier")
+    if tier not in TIERS:
+        raise CatalogError(f"{where}.tier must be one of {list(TIERS)}, got {tier!r}")
+    limits = _parse_limits(entry["limits"], f"{where}.limits") if "limits" in entry else None
+    return Model(
+        id=_text(entry["id"], f"{where}.id"),
+        tier=tier,
+        provider=_text(entry["provider"], f"{where}.provider"),
+        context_tokens=_optional_int(entry, "context_tokens", where, 1),
+        limits=limits,
+    )
+
+
+def _parse_rule(value: Any, index: int) -> Rule:
+    where = f"rule {index}"
+    entry = _check_fields(value, RULE_FIELDS, RULE_REQUIRED, where)
+    task_type = _text(entry["task_type"], f"{where}.task_type")
+    if task_type not in TASK_TYPES:
+        raise CatalogError(f"{where}.task_type must be one of {list(TASK_TYPES)}, got {task_type!r}")
+    min_tier = _text(entry["min_tier"], f"{where}.min_tier")
+    if min_tier not in TIERS:
+        raise CatalogError(f"{where}.min_tier must be one of {list(TIERS)}, got {min_tier!r}")
+    return Rule(
+        id=_text(entry["id"], f"{where}.id"),
+        task_type=task_type,
+        max_size_tokens=_optional_int(entry, "max_size_tokens", where, 0),
+        min_tier=min_tier,
+    )
+
+
+def _parse_list(text: str, source: str) -> list[Any]:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise CatalogError(f"{source}: invalid JSON: {exc}") from exc
+    if not isinstance(data, list):
+        raise CatalogError(f"{source}: top level must be a list")
+    return data
+
+
+def _reject_duplicate_ids(ids: list[str], source: str) -> None:
+    seen: set[str] = set()
+    for item in ids:
+        if item in seen:
+            raise CatalogError(f"{source}: duplicate id {item!r}")
+        seen.add(item)
+
+
+def parse_models(text: str, source: str = MODELS_FILENAME) -> tuple[Model, ...]:
+    entries = _parse_list(text, source)
+    if not entries:
+        raise CatalogError(f"{source}: catalog must not be empty")
+    try:
+        models = tuple(_parse_model(entry, index) for index, entry in enumerate(entries))
+    except CatalogError as exc:
+        raise CatalogError(f"{source}: {exc}") from exc
+    _reject_duplicate_ids([model.id for model in models], source)
+    return models
+
+
+def parse_rules(text: str, warn: Warn, source: str = RULES_FILENAME) -> tuple[Rule, ...]:
+    entries = _parse_list(text, source)
+    try:
+        rules = tuple(_parse_rule(entry, index) for index, entry in enumerate(entries))
+    except CatalogError as exc:
+        raise CatalogError(f"{source}: {exc}") from exc
+    _reject_duplicate_ids([rule.id for rule in rules], source)
+    unbounded = {rule.task_type for rule in rules if rule.max_size_tokens is None}
+    for task_type in TASK_TYPES:
+        if task_type not in unbounded:
+            warn(f"{source}: task type {task_type!r} has no rule without max_size_tokens; large sizes will not route")
+    return rules
+
+
+def _read_data(home: Path, filename: str) -> tuple[str, str]:
+    override = home / filename
+    try:
+        if override.exists():
+            return override.read_text(encoding="utf-8-sig"), str(override)
+        shipped = files("notostack").joinpath("data", filename)
+        return shipped.read_text(encoding="utf-8"), f"shipped {filename}"
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CatalogError(f"cannot read {filename}: {exc}") from exc
+
+
+def load_models(home: Path) -> tuple[Model, ...]:
+    text, source = _read_data(home, MODELS_FILENAME)
+    return parse_models(text, source)
+
+
+def load_rules(home: Path, warn: Warn) -> tuple[Rule, ...]:
+    text, source = _read_data(home, RULES_FILENAME)
+    return parse_rules(text, warn, source)

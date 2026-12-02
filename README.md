@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: Phase 0 (v0.1), in progress. `install`, `uninstall` and `doctor` are stubs. `version` works.
+Status: Phase 0 (v0.1) and the first Phase 1 step (router, quota ledger, `route` and `ledger` commands). `version`, `doctor`, `consent`, `route` and `ledger` work. `install` and `uninstall` are stubs.
 
 ## Install
 
@@ -28,7 +28,7 @@ If uv is missing, the scripts download Astral's installer for uv 0.11.23, check 
 ```
 notostack route --task-type debug --size 20000 [--json]
 notostack ledger show [--json]
-notostack ledger record --model ID --requests N --tokens N [--header "Name: value"]...
+notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]...
 ```
 
 `route` picks the cheapest tier that can take the task. The first rule matching task type and size gives a minimum tier. The router walks tiers upward from there and takes the first tier with a model that fits the size (its `context_tokens`, if set) and has budget left. Within a tier it prefers the model with the most remaining budget (see Ranking below), and ties go to catalog order. It never routes below the rule's minimum tier. `route` and `ledger show` never write. `ledger record` is the only writer.

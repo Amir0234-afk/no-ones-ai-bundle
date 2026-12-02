@@ -1,0 +1,161 @@
+# Installs uv 0.11.23 if missing, then tstack from this clone, then runs tstack doctor.
+param(
+    [switch]$Yes,
+    [switch]$DryRun,
+    [switch]$Uninstall
+)
+
+$ErrorActionPreference = 'Stop'
+
+$UvVersion = '0.11.23'
+$UvInstallerUrl = 'https://astral.sh/uv/0.11.23/install.ps1'
+$UvInstallerSha256 = '3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183'
+$LocalBin = Join-Path $env:USERPROFILE '.local\bin'
+$LocalUv = Join-Path $LocalBin 'uv.exe'
+if ($env:TSTACK_SOURCE) {
+    $Source = $env:TSTACK_SOURCE
+} else {
+    $Source = $PSScriptRoot
+}
+
+function Find-Uv {
+    $command = Get-Command uv -ErrorAction SilentlyContinue
+    if ($command) {
+        return $command.Source
+    }
+    if (Test-Path -LiteralPath $LocalUv) {
+        return $LocalUv
+    }
+    return $null
+}
+
+function Test-UvOnPath {
+    return [bool](Get-Command uv -ErrorAction SilentlyContinue)
+}
+
+function Show-PathHint {
+    Write-Host 'Add this directory to your user PATH so uv and tstack resolve:'
+    Write-Host "  $LocalBin"
+}
+
+function Invoke-Checked([scriptblock]$Command, [string]$Message) {
+    & $Command
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Message (exit $LASTEXITCODE)"
+    }
+}
+
+function Show-InstallPlan {
+    if (Test-UvOnPath) {
+        $uvStep = 'uv is already on PATH; leave it unchanged'
+    } elseif (Test-Path -LiteralPath $LocalUv) {
+        $uvStep = "uv found at $LocalUv but not on PATH; use it, do not reinstall"
+    } else {
+        $uvStep = "install uv $UvVersion from $UvInstallerUrl (SHA-256 verified) into $LocalBin"
+    }
+    Write-Host 'Plan:'
+    Write-Host "  1. $uvStep"
+    Write-Host "  2. uv tool install --force `"$Source`""
+    Write-Host '  3. run tstack doctor'
+    Write-Host "Network: uv fetches the build backend uv_build==$UvVersion from PyPI during step 2."
+}
+
+function Show-UninstallPlan {
+    Write-Host 'Plan:'
+    Write-Host '  1. uv tool uninstall tstack (if installed)'
+    Write-Host 'uv is left in place.'
+}
+
+function Install-Uv {
+    if ($PSVersionTable.PSVersion.Major -lt 6) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    }
+    $tmpDir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $tmpDir | Out-Null
+    try {
+        $installer = Join-Path $tmpDir 'install.ps1'
+        Invoke-WebRequest -UseBasicParsing -Uri $UvInstallerUrl -OutFile $installer
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash
+        if ($actual -ne $UvInstallerSha256) {
+            throw "uv installer SHA-256 mismatch: expected $UvInstallerSha256, got $actual"
+        }
+        $env:UV_NO_MODIFY_PATH = '1'
+        $env:UV_INSTALL_DIR = $LocalBin
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
+        if ($LASTEXITCODE -ne 0) {
+            throw "uv installer failed (exit $LASTEXITCODE)"
+        }
+    } finally {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Invoke-Install {
+    if (-not (Test-Path -LiteralPath (Join-Path $Source 'pyproject.toml'))) {
+        throw "no pyproject.toml in source directory: $Source"
+    }
+    $uv = Find-Uv
+    if (-not $uv) {
+        Install-Uv
+        $uv = $LocalUv
+        Show-PathHint
+    } elseif (-not (Test-UvOnPath)) {
+        Show-PathHint
+    }
+    Invoke-Checked { & $uv tool install --force $Source } 'uv tool install failed'
+    $toolBin = (& $uv tool dir --bin).Trim()
+    Write-Host 'Running tstack doctor:'
+    & (Join-Path $toolBin 'tstack.exe') doctor
+    if ($LASTEXITCODE -ne 0) {
+        throw 'tstack doctor reported FAIL'
+    }
+}
+
+function Invoke-Uninstall {
+    $uv = Find-Uv
+    if (-not $uv) {
+        Write-Host 'tstack is not installed (uv not found).'
+        return
+    }
+    $listing = & $uv tool list 2>$null
+    if (-not ($listing | Where-Object { $_ -match '^tstack ' })) {
+        Write-Host 'tstack is not installed.'
+        return
+    }
+    Invoke-Checked { & $uv tool uninstall tstack } 'uv tool uninstall failed'
+    Write-Host 'tstack removed. uv was left in place.'
+}
+
+function Confirm-Plan {
+    if ($Yes) {
+        return $true
+    }
+    if ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive) {
+        throw 'non-interactive: pass -Yes to continue'
+    }
+    $answer = [string](Read-Host 'Proceed? [y/N]')
+    return (@('y', 'yes') -contains $answer.Trim().ToLowerInvariant())
+}
+
+try {
+    if ($Uninstall) {
+        Show-UninstallPlan
+    } else {
+        Show-InstallPlan
+    }
+    if ($DryRun) {
+        Write-Host 'Dry run: nothing was changed.'
+        exit 0
+    }
+    if (-not (Confirm-Plan)) {
+        throw 'aborted; nothing was changed'
+    }
+    if ($Uninstall) {
+        Invoke-Uninstall
+    } else {
+        Invoke-Install
+    }
+} catch {
+    [Console]::Error.WriteLine("error: $($_.Exception.Message)")
+    exit 1
+}

@@ -1,0 +1,149 @@
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+INSTALL_SH = REPO_ROOT / "install.sh"
+INSTALL_PS1 = REPO_ROOT / "install.ps1"
+IS_WINDOWS = os.name == "nt"
+PS_TIMEOUT_SECONDS = 30
+
+
+def _isolated_env(home: Path, extra_path: str = "") -> dict[str, str]:
+    env = dict(os.environ)
+    env["HOME"] = str(home)
+    env["USERPROFILE"] = str(home)
+    env["TSTACK_HOME"] = str(home / ".tstack-test")
+    if extra_path:
+        env["PATH"] = extra_path + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def _write_fake_tool(bin_dir: Path, name: str, marker: Path) -> None:
+    script = bin_dir / name
+    script.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+
+
+@unittest.skipIf(IS_WINDOWS, "POSIX installer")
+class InstallShTests(unittest.TestCase):
+    def test_syntax_is_valid_posix_sh(self):
+        result = subprocess.run(["sh", "-n", str(INSTALL_SH)], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_dry_run_prints_plan_and_creates_no_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--dry-run"],
+                cwd=REPO_ROOT,
+                env=_isolated_env(home),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Plan:", result.stdout)
+            self.assertIn("Dry run: nothing was changed.", result.stdout)
+            self.assertEqual(list(home.iterdir()), [])
+
+    def test_dry_run_never_calls_curl_or_wget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            marker = root / "network-called"
+            _write_fake_tool(bin_dir, "curl", marker)
+            _write_fake_tool(bin_dir, "wget", marker)
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--dry-run"],
+                cwd=REPO_ROOT,
+                env=_isolated_env(root / "home", extra_path=str(bin_dir)),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(marker.exists(), "dry run must not reach the network")
+
+    def test_uninstall_dry_run_prints_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--uninstall", "--dry-run"],
+                cwd=REPO_ROOT,
+                env=_isolated_env(Path(tmp)),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("uv tool uninstall tstack", result.stdout)
+
+    def test_unknown_option_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--bogus"],
+                cwd=REPO_ROOT,
+                env=_isolated_env(Path(tmp)),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("unknown option", result.stderr)
+
+    @unittest.skipIf(shutil.which("shellcheck") is None, "shellcheck is not installed")
+    def test_shellcheck_passes_when_installed(self):
+        result = subprocess.run(["shellcheck", str(INSTALL_SH)], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+@unittest.skipUnless(IS_WINDOWS, "Windows PowerShell installer")
+class InstallPs1Tests(unittest.TestCase):
+    def test_dry_run_prints_plan_and_creates_no_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            result = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(INSTALL_PS1),
+                    "-DryRun",
+                ],
+                cwd=REPO_ROOT,
+                env=_isolated_env(home),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Plan:", result.stdout)
+            self.assertIn("Dry run: nothing was changed.", result.stdout)
+            self.assertEqual(list(home.iterdir()), [])
+
+    def test_redirected_stdin_without_yes_exits_one_without_prompting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.devnull, "rb") as devnull:
+                result = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1)],
+                    cwd=REPO_ROOT,
+                    env=_isolated_env(Path(tmp)),
+                    stdin=devnull,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=PS_TIMEOUT_SECONDS,
+                )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("non-interactive: pass -Yes to continue", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

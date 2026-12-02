@@ -4,6 +4,25 @@ A cross-platform installer that reduces AI coding token use across Claude Code a
 
 Status: Phase 0 (v0.1), in progress. `install`, `uninstall` and `doctor` are stubs. `version` works.
 
+## Install
+
+From a clone of this repository:
+
+```
+sh install.sh              # Linux and macOS
+powershell -ExecutionPolicy Bypass -File install.ps1   # Windows
+```
+
+Both scripts print the plan and ask `[y/N]` before changing anything. Options:
+
+| Option (sh) | Option (PowerShell) | Effect |
+|---|---|---|
+| `--yes` | `-Yes` | skip the confirmation only |
+| `--dry-run` | `-DryRun` | print every action, perform none, no network |
+| `--uninstall` | `-Uninstall` | remove the tstack tool; uv is left in place |
+
+If uv is missing, the scripts download Astral's installer for uv 0.11.23, check its SHA-256 against a hash pinned in the script, and only then run it. They do not edit shell profiles; they print the PATH line to add. Set `TSTACK_SOURCE` to install from a directory other than the clone.
+
 ## Development
 
 ```
@@ -14,7 +33,11 @@ uv run python -m unittest discover -s tests
 ## Known limits
 
 - JSON files (for example `settings.json`) get one tstack-owned top-level key, `_tstack`. Key order and values of other keys are kept. The file is re-serialized with `json.dumps` using the detected indent (spaces or tabs) and the trailing-newline state of the original. Non-canonical formatting (inline arrays, custom spacing, extra blank lines) is normalized on first write. Files already in canonical `json.dumps` form round-trip byte-identically.
-- Python 3.10 is the declared floor and is untested until CI.
+- Python 3.10 is the declared floor and is verified on Linux and Windows CI, macOS pending.
+- Installs are not offline. `uv tool install` fetches the build backend `uv_build==0.11.23` from PyPI. It is pinned by version, not by hash.
+- Python for tstack is not pinned by the installer. If no Python 3.10 or newer is found, uv may download a managed one.
+- The uv installer is pinned by SHA-256: `install.sh` `f2217f2fe451df47895a580143e2707b59c995186b47dfaa2e92b1aedf0dc764`, `install.ps1` `3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183`.
+- `install.sh` and `install.ps1` are not tested on macOS. `install.ps1` is tested only by its dry run on Windows CI.
 - Phase 1 hooks must live inside Claude Code's own `hooks` key. The owned `_tstack` key does not cover them. Phase 1 needs a separate mechanism, which is not designed yet.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `tstack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.

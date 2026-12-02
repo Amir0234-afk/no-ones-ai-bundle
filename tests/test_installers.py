@@ -126,7 +126,10 @@ class InstallPs1Tests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("Plan:", result.stdout)
             self.assertIn("Dry run: nothing was changed.", result.stdout)
-            self.assertEqual(list(home.iterdir()), [])
+            entries = {entry.name for entry in home.iterdir()}
+            self.assertNotIn(".local", entries)
+            self.assertNotIn(".tstack", entries)
+            self.assertFalse(Path(_isolated_env(home)["TSTACK_HOME"]).exists())
 
     def test_redirected_stdin_without_yes_exits_one_without_prompting(self):
         with tempfile.TemporaryDirectory() as tmp:

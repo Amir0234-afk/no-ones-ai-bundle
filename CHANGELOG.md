@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.1.0
+## v0.1.0 - 2026-12-03
+
+Not yet tagged on this content. The existing `v0.1.0` tag points at the rename commit and moves to the release commit before release. Nothing was published from the old tag.
 
 Added:
 
@@ -9,6 +11,11 @@ Added:
 - Quota ledger at `<home>/ledger.json`: windowed counters, rate-limit header parsing (`x-ratelimit-*`, `retry-after`), atomic writes, a cross-process lock, and recovery from a corrupt file.
 - `notostack ledger show [--json]` and `notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]`. `record` is the only writer.
 - Existing in this release: `doctor`, `consent`, `version`, the manifest and marker-block machinery, and the `install.sh` and `install.ps1` bootstrap scripts. `install` and `uninstall` are stubs.
+
+Project:
+
+- `SECURITY.md` (private reporting through GitHub security advisories), `CONTRIBUTING.md`, `docs/ARCHITECTURE.md`.
+- Package metadata: authors, project URLs, classifiers.
 
 Exit codes:
 

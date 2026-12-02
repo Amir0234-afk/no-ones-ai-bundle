@@ -12,6 +12,7 @@ jobs:
   test:
     name: test (${{ matrix.os }}, python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +28,7 @@ jobs:
   wheel:
     name: built wheel (ubuntu-latest, python 3.12)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv
@@ -43,3 +45,205 @@ jobs:
           "$RUNNER_TEMP/wheel-venv/bin/tstack" version
           "$RUNNER_TEMP/wheel-venv/bin/tstack" doctor
           "$RUNNER_TEMP/wheel-venv/bin/python" -c "from importlib.resources import files; assert files('tstack').joinpath('data', 'tools.json').is_file(), 'tools.json missing from installed wheel'"
+
+  install:
+    name: install (${{ matrix.os }}, ${{ matrix.shell }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: bash
+          - os: macos-latest
+            shell: bash
+          - os: windows-latest
+            shell: powershell
+          - os: windows-latest
+            shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Assert uv is not on PATH (unix)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          if command -v uv >/dev/null 2>&1; then
+            echo "uv is already on PATH at $(command -v uv); the runner image changed" >&2
+            exit 1
+          fi
+          if [ -e "$HOME/.local/bin/uv" ]; then
+            echo "$HOME/.local/bin/uv exists; the installer would skip the uv 0.11.23 path" >&2
+            exit 1
+          fi
+
+      - name: Assert uv is not on PATH (windows)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          $uv = Get-Command uv -ErrorAction SilentlyContinue
+          if ($uv) {
+            throw "uv is already on PATH at $($uv.Source); the runner image changed"
+          }
+          $localUv = Join-Path $env:USERPROFILE '.local\bin\uv.exe'
+          if (Test-Path -LiteralPath $localUv) {
+            throw "$localUv exists; the installer would skip the uv 0.11.23 path"
+          }
+
+      - name: Snapshot shell profiles (unix, before)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          hash_file() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$1" | cut -d ' ' -f 1
+            else
+              shasum -a 256 "$1" | cut -d ' ' -f 1
+            fi
+          }
+          for file in .bashrc .profile .zshrc .bash_profile; do
+            if [ -e "$HOME/$file" ]; then
+              printf '%s %s\n' "$file" "$(hash_file "$HOME/$file")"
+            else
+              printf '%s missing\n' "$file"
+            fi
+          done > "$RUNNER_TEMP/profiles-before.txt"
+          cat "$RUNNER_TEMP/profiles-before.txt"
+
+      - name: Snapshot User PATH (windows, before)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          $value = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($null -eq $value) { $value = 'missing' }
+          Set-Content -LiteralPath "$env:RUNNER_TEMP\path-user-before.txt" -Value $value -Encoding utf8
+
+      - name: Install (unix, first run)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: sh install.sh --yes
+
+      - name: Install (windows, first run)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
+
+      - name: Add uv bin directory to PATH for later steps (unix)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Add uv bin directory to PATH for later steps (windows)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          [IO.File]::AppendAllText($env:GITHUB_PATH, (Join-Path $env:USERPROFILE '.local\bin') + "`n")
+
+      - name: Verify versions and doctor (unix)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          [ "$(uv --version | cut -d ' ' -f 2)" = "0.11.23" ] || { echo "unexpected uv version: $(uv --version)" >&2; exit 1; }
+          [ "$(tstack version)" = "0.1.0" ] || { echo "unexpected tstack version: $(tstack version)" >&2; exit 1; }
+          tstack doctor
+
+      - name: Verify versions and doctor (windows)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          $uvVersion = (& uv --version).Split(' ')[1]
+          if ($uvVersion -ne '0.11.23') { throw "unexpected uv version: $uvVersion" }
+          $tstackVersion = (& tstack version).Trim()
+          if ($tstackVersion -ne '0.1.0') { throw "unexpected tstack version: $tstackVersion" }
+          & tstack doctor
+          if ($LASTEXITCODE -ne 0) { throw "tstack doctor exited $LASTEXITCODE" }
+
+      - name: Install again (unix, idempotent reinstall)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: sh install.sh --yes
+
+      - name: Install again (windows, idempotent reinstall)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
+
+      - name: Verify shell profiles and User PATH are unchanged (unix)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          hash_file() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$1" | cut -d ' ' -f 1
+            else
+              shasum -a 256 "$1" | cut -d ' ' -f 1
+            fi
+          }
+          for file in .bashrc .profile .zshrc .bash_profile; do
+            if [ -e "$HOME/$file" ]; then
+              printf '%s %s\n' "$file" "$(hash_file "$HOME/$file")"
+            else
+              printf '%s missing\n' "$file"
+            fi
+          done > "$RUNNER_TEMP/profiles-after.txt"
+          diff "$RUNNER_TEMP/profiles-before.txt" "$RUNNER_TEMP/profiles-after.txt"
+
+      - name: Verify User PATH is unchanged (windows)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          $value = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($null -eq $value) { $value = 'missing' }
+          Set-Content -LiteralPath "$env:RUNNER_TEMP\path-user-after.txt" -Value $value -Encoding utf8
+          $before = Get-Content -LiteralPath "$env:RUNNER_TEMP\path-user-before.txt" -Raw
+          $after = Get-Content -LiteralPath "$env:RUNNER_TEMP\path-user-after.txt" -Raw
+          if ($before -ne $after) { throw 'User PATH changed during install' }
+
+      - name: Uninstall and check tool is gone (unix)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          sh install.sh --uninstall --yes
+          bin_dir=$(uv tool dir --bin)
+          if [ -e "$bin_dir/tstack" ]; then
+            echo "tstack still present in $bin_dir" >&2
+            exit 1
+          fi
+          uv --version
+
+      - name: Uninstall and check tool is gone (windows)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall -Yes
+          if ($LASTEXITCODE -ne 0) { throw "uninstall exited $LASTEXITCODE" }
+          $binDir = (& uv tool dir --bin).Trim()
+          if (Test-Path -LiteralPath (Join-Path $binDir 'tstack.exe')) { throw "tstack.exe still present in $binDir" }
+          & uv --version
+          if ($LASTEXITCODE -ne 0) { throw 'uv is missing after uninstall' }
+
+      - name: Uninstall again reports not installed (unix)
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          out=$(sh install.sh --uninstall --yes 2>&1)
+          echo "$out"
+          case "$out" in
+            *"tstack is not installed"*) ;;
+            *) echo "expected 'tstack is not installed'" >&2; exit 1 ;;
+          esac
+
+      - name: Uninstall again reports not installed (windows)
+        if: matrix.shell != 'bash'
+        shell: ${{ matrix.shell }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out =& ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall -Yes 2>&1
+          $out | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { throw "second uninstall exited $LASTEXITCODE" }
+          if (-not ($out -match 'tstack is not installed')) { throw "expected 'tstack is not installed'" }

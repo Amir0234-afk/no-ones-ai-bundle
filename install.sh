@@ -149,7 +149,9 @@ run_uninstall() {
         say "tstack is not installed (uv not found)."
         exit 0
     fi
-    if ! "$uv" tool list 2>/dev/null | grep -q '^tstack '; then
+    "$uv" --version >/dev/null 2>&1 || die "uv could not be executed: $uv"
+    listing=$("$uv" tool list 2>&1 || true)
+    if ! printf '%s\n' "$listing" | grep -q '^tstack '; then
         say "tstack is not installed."
         exit 0
     fi

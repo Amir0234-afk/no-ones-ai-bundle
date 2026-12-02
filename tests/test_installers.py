@@ -29,6 +29,32 @@ def _write_fake_tool(bin_dir: Path, name: str, marker: Path) -> None:
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
 
 
+def _write_uv_stub_sh(bin_dir: Path, marker: Path, list_stdout: str, list_stderr: str, list_status: int) -> None:
+    script = bin_dir / "uv"
+    script.write_text(
+        "#!/bin/sh\n"
+        'case "$1 $2" in\n'
+        f'  "tool list") printf \'%s\' "{list_stdout}"; printf \'%s\' "{list_stderr}" >&2; exit {list_status} ;;\n'
+        f'  "tool uninstall") touch \'{marker}\'; exit 0 ;;\n'
+        "esac\n"
+        'case "$1" in --version) echo "uv 0.0.0"; exit 0 ;; esac\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+
+
+def _write_uv_stub_cmd(bin_dir: Path, marker: Path, list_stderr: str, list_status: int) -> None:
+    (bin_dir / "uv.cmd").write_text(
+        "@echo off\r\n"
+        'if "%1"=="--version" (echo uv 0.0.0& exit /b 0)\r\n'
+        f'if "%1"=="tool" if "%2"=="list" (echo {list_stderr} 1>&2& exit /b {list_status})\r\n'
+        f'if "%1"=="tool" if "%2"=="uninstall" (echo called> "{marker}"& exit /b 0)\r\n'
+        "exit /b 0\r\n",
+        encoding="ascii",
+    )
+
+
 @unittest.skipIf(IS_WINDOWS, "POSIX installer")
 class InstallShTests(unittest.TestCase):
     def test_syntax_is_valid_posix_sh(self):
@@ -82,6 +108,41 @@ class InstallShTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("uv tool uninstall tstack", result.stdout)
+
+    def _run_uninstall_with_stub(self, list_stdout, list_stderr, list_status):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            marker = root / "uninstall-called"
+            _write_uv_stub_sh(bin_dir, marker, list_stdout, list_stderr, list_status)
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--uninstall", "--yes"],
+                cwd=REPO_ROOT,
+                env=_isolated_env(root / "home", extra_path=str(bin_dir)),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return result, marker.exists()
+
+    def test_uninstall_with_no_tools_installed_exits_zero_without_uninstalling(self):
+        result, uninstall_called = self._run_uninstall_with_stub("", "error: No tools installed\n", 1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tstack is not installed", result.stdout)
+        self.assertFalse(uninstall_called)
+
+    def test_uninstall_with_only_other_tools_reports_not_installed(self):
+        result, uninstall_called = self._run_uninstall_with_stub("ruff v0.1.0\n- ruff\n", "", 0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tstack is not installed", result.stdout)
+        self.assertFalse(uninstall_called)
+
+    def test_uninstall_runs_uv_uninstall_when_tstack_is_listed(self):
+        result, uninstall_called = self._run_uninstall_with_stub("tstack v0.1.0\n- tstack\n", "", 0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("uv was left in place", result.stdout)
+        self.assertTrue(uninstall_called)
 
     def test_unknown_option_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -146,6 +207,35 @@ class InstallPs1Tests(unittest.TestCase):
                 )
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn("non-interactive: pass -Yes to continue", result.stdout + result.stderr)
+
+    def test_uninstall_with_no_tools_installed_exits_zero_without_uninstalling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            marker = root / "uninstall-called"
+            _write_uv_stub_cmd(bin_dir, marker, "error: No tools installed", 1)
+            result = subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(INSTALL_PS1),
+                    "-Uninstall",
+                    "-Yes",
+                ],
+                cwd=REPO_ROOT,
+                env=_isolated_env(root / "home", extra_path=str(bin_dir)),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=PS_TIMEOUT_SECONDS,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("tstack is not installed", result.stdout)
+            self.assertFalse(marker.exists())
 
 
 if __name__ == "__main__":

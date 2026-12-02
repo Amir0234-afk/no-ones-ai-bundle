@@ -117,7 +117,12 @@ function Invoke-Uninstall {
         Write-Host 'tstack is not installed (uv not found).'
         return
     }
-    $listing = & $uv tool list 2>$null
+    $ErrorActionPreference = 'Continue'
+    & $uv --version *> $null
+    if ($LASTEXITCODE -ne 0) {
+        throw "uv could not be executed: $uv"
+    }
+    $listing = @(& $uv tool list 2>&1 | ForEach-Object { "$_" })
     if (-not ($listing | Where-Object { $_ -match '^tstack ' })) {
         Write-Host 'tstack is not installed.'
         return

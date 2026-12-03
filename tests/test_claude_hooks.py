@@ -4,19 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from notostack.catalog import load_rules, load_subagents
 from notostack.claude_hooks import (
-    BLOCK_ID,
     HooksError,
     add_group,
     hook_group,
     install,
     remove_group,
-    render_advice,
     uninstall,
 )
 from notostack.manifest import HookEntry, read_manifest
-from notostack.markers import BlockError
 
 USER_GROUP = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo user"}]}
 CANONICAL = json.dumps(
@@ -61,7 +57,7 @@ class InstallTests(unittest.TestCase):
         self.home, self.claude = root / "notostack home", root / "claude"
         self.home.mkdir()
         self.claude.mkdir()
-        self.settings, self.claude_md = self.claude / "settings.json", self.claude / "CLAUDE.md"
+        self.settings = self.claude / "settings.json"
 
     def tearDown(self):
         self._dir.cleanup()
@@ -84,20 +80,17 @@ class InstallTests(unittest.TestCase):
         for name, text in variants.items():
             with self.subTest(name):
                 self.settings.write_bytes(text.encode())
-                self.claude_md.write_bytes(b"# My rules\r\n\r\nBe brief.\r\n")
                 self.install()
                 self.assertEqual(len(self.our_groups()), 1)
-                self.assertIn("<!-- notostack:begin routing -->", self.claude_md.read_text())
                 self.assertEqual(uninstall(self.home), [])
                 self.assertEqual(self.settings.read_bytes(), text.encode())
-                self.assertEqual(self.claude_md.read_bytes(), b"# My rules\r\n\r\nBe brief.\r\n")
                 self.assertEqual(read_manifest(self.home).hooks, ())
 
     def test_files_notostack_created_are_removed(self):
         self.install()
         self.assertEqual(self.settings.read_text().splitlines()[1], '  "hooks": {')
         manifest = read_manifest(self.home)
-        self.assertEqual((manifest.hooks[0].created, manifest.blocks[0].created_file), ("file", True))
+        self.assertEqual((manifest.hooks[0].created, manifest.blocks), ("file", ()))
         uninstall(self.home)
         self.assertEqual(list(self.claude.iterdir()), [])
 
@@ -109,7 +102,6 @@ class InstallTests(unittest.TestCase):
         self.install(python="/other/python")
         self.assertEqual([g["hooks"][0]["command"] for g in self.our_groups()], ["/other/python"])
         self.assertEqual(len(read_manifest(self.home).hooks), 1)
-        self.assertEqual(self.claude_md.read_text().count("notostack:begin"), 1)
         uninstall(self.home)
         self.assertEqual(self.settings.read_text(), CANONICAL)
 
@@ -139,11 +131,6 @@ class InstallTests(unittest.TestCase):
         self.settings.write_text("{not json")
         with self.assertRaisesRegex(HooksError, "settings.json"):
             self.install()
-        self.settings.write_text(CANONICAL)
-        self.claude_md.write_text("<!-- notostack:begin routing -->\n")
-        with self.assertRaises(BlockError):
-            self.install()
-        self.assertEqual(self.settings.read_text(), CANONICAL)
         self.assertFalse((self.home / "manifest.json").exists())
         with self.assertRaisesRegex(HooksError, "is Claude Code installed"):
             install(self.home, self.claude / "missing")
@@ -151,7 +138,6 @@ class InstallTests(unittest.TestCase):
     def test_uninstall_when_files_are_gone(self):
         self.install()
         self.settings.unlink()
-        self.claude_md.unlink()
         self.assertEqual(len(uninstall(self.home)), 1)
         self.assertEqual(uninstall(self.home), [])
 
@@ -177,22 +163,6 @@ class InstallTests(unittest.TestCase):
         with self.assertRaises(OSError):  # no interpreter: no process, so no exit status at all
             subprocess.run([str(self.home / "no-python"), *hook["args"]], input=payload, timeout=30)
 
-
-class AdviceTests(unittest.TestCase):
-    def test_generated_from_rules_json(self):
-        with tempfile.TemporaryDirectory() as home:
-            text = render_advice(load_rules(Path(home), print), load_subagents(Path(home)))
-            self.assertIn("- edit: up to 4000 tokens local, up to 32000 tokens free, larger haiku", text)
-            self.assertIn("- trivial: any size local", text)
-            self.assertIn("Explore: explain; Plan: design;", text)
-            self.assertIn("any other: edit.", text)
-            Path(home, "rules.json").write_text(json.dumps({
-                "rules": [{"id": "t", "task_type": "trivial", "min_tier": "haiku"}], "subagents": {"*": "trivial"}
-            }))
-            text = render_advice(load_rules(Path(home), lambda _: None), load_subagents(Path(home)))
-            self.assertIn("- trivial: any size haiku", text)
-            self.assertIn("- design: \n", text + "\n")  # a task type without rules lists nothing
-            self.assertNotIn(BLOCK_ID + " -->", text)
 
 
 if __name__ == "__main__":

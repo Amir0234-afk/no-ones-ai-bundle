@@ -45,13 +45,14 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 | Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, committed locally on `phase1` (b0b2490). Not pushed. Verified on Linux. Wheel checked 2026-12-03: `providers.json`, `models.json`, `rules.json`, `tools.json` present. Windows and macOS not run yet (CI runs only after a push). |
 | Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, committed locally on `phase1` (aa170a6), CI changes in f57ea82. Not pushed. Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). Native keychains on Windows, macOS and Linux not exercised. |
 | Phase 1 item 3: LiteLLM gateway (`gateway`, `gateway` CLI, hash locks) | v0.4.0, committed locally on `phase1` (ec5d10e). Not pushed. Wheel checked 2026-12-03: both locks present. Verified on Linux x86_64 on 2026-12-03. A real install into a home path with a space, `gateway start --profile laptop`, then `run` through the gateway to Ollama `qwen2.5:0.5b`: answered, ledger recorded, actual model from the header. Then `stop` (no strays) and `uninstall` (dir and manifest entry gone). macOS arm64 lock resolved and scanned but not run. Not supported on Windows, a named exception to principle 7 (O12). |
-| Phase 1 item 4: hooks and CLAUDE.md fallback (`hook_handler`, `claude_hooks`, `subagents` table) | v0.5.0, built on `phase1`, awaiting owner "commit". O10 verified 2026-12-03 on Claude Code 2.1.335. The install and uninstall round trip was verified in a throwaway home: byte-identical, and correct after a real Claude Code rewrite. Proven live once (DECISIONS be). Library functions only; CLI in item 10. |
+| Phase 1 item 4: hooks and CLAUDE.md fallback (`hook_handler`, `claude_hooks`, `subagents` table) | v0.5.0, committed locally on `phase1` (93a23af), CI commit f35a006. Not pushed. O10 verified 2026-12-03 on Claude Code 2.1.335. The install and uninstall round trip was verified in a throwaway home: byte-identical, and correct after a real Claude Code rewrite. Proven live once (DECISIONS be). Library functions only; CLI in item 10. |
+| Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, built on `phase1`, awaiting owner "commit". One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | Shared rules file, RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
+| Phase 1 remaining | RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
 | Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 353, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus the real `keyrings.cryptfile` test, which runs only with the `secrets` extra and passed when run with it). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
+Test count: 361, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus the real `keyrings.cryptfile` test, which runs only with the `secrets` extra and passed when run with it). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -69,7 +70,7 @@ Test count: 353, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus 
 | Secrets | `keyring==25.7.0` (MIT), fallback `keyrings.cryptfile==1.3.9` (MIT) at `<home>/secrets.cfg`. Optional extra `notostack[secrets]`, 19 exact pins. Verified 2026-12-03 (DECISIONS v to x). Extras pins use releases at least 14 days old unless a published security fix requires newer (DECISIONS ae). | Native keychain where it exists. Never a plaintext backend. |
 | Claude tier routing | `claude -p --model <tier> --output-format json`, after the graph layer | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`. |
 | Enforcement | One `PreToolUse` hook group in user-scope `~/.claude/settings.json`, managed by exact match (manifest `hooks`), plus a CLAUDE.md marked block generated from `rules.json` (DECISIONS au to bf). | Hooks are stronger. CLAUDE.md covers sessions where hooks are off. The plugin route was rejected (leftovers, no byte-identical round trip). |
-| Shared rules | Generated copies in V1, symlink after V1 | Simpler first. |
+| Shared rules | One template `data/shared_rules.md` filled from `rules.json` by `shared_rules.render`, copied as a marked block into each target. One target in V1: the Claude Code `CLAUDE.md` block. Symlinks after V1. DECISIONS bg to bk. | Simpler first. One generator, so the advice cannot drift. |
 | Delegation | CLI first. Sub-agents with own context before V1.x. | Simplest working path first. |
 
 ## 5. Behavior spec: routing, ledger, CLI
@@ -119,7 +120,9 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 - Without `--size`, size is estimated at 4 characters per token.
 - `Completion.model` is the `x-litellm-model-name` response header when present, else the body's `model`, else the requested id.
 
-### 5.4b Subagent hook and CLAUDE.md advice
+### 5.4b Subagent hook and the shared rules block
+
+- The CLAUDE.md block `routing` is the shared rules file. `shared_rules.install` writes it, `shared_rules.render` generates it (template `shared_rules.md` plus `rules.json`), and the manifest `blocks` list tracks it. `claude_hooks` handles only `settings.json`.
 
 - Installed by `claude_hooks.install(home)`: one group `{"matcher": "Agent|Task", "hooks": [{"type": "command", "command": <python>, "args": ["-m", "notostack.hook_handler", "--home", <home>], "timeout": 10}]}` in `~/.claude/settings.json` under `hooks.PreToolUse`, and a block `routing` (HTML comment markers) in `~/.claude/CLAUDE.md`.
 - The manifest records each group exactly, with `created` (`file`, `hooks_key`, `event` or `none`). Uninstall removes equal groups and deletes the array, key or file only if notostack created it and it is empty. Reinstall replaces the recorded group.
@@ -162,7 +165,8 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | `gateway.py` | `install`, `uninstall`, `install_gateway`, `render_config`, `start`, `stop`, `status`, `scrubbed_env`, `lock_name`, `GatewayError`. |
 | `gateway_cli.py` | `gateway` commands. |
 | `hook_handler.py` | `respond`, `route_subagent`, `run_hook`, `main`, `HANDLERS`, `matcher`. |
-| `claude_hooks.py` | `install`, `uninstall`, `hook_group`, `add_group`, `remove_group`, `render_advice`, `HooksError`. |
+| `claude_hooks.py` | `install`, `uninstall`, `hook_group`, `add_group`, `remove_group`, `HooksError`. |
+| `shared_rules.py` | `render`, `TARGETS`, `Target`, `install`, `uninstall`, `SharedRulesError`. |
 | `routing_cli.py` | `route`, `ledger` and `run` commands and their exit handling. |
 | `cli.py` | Entry point. `Context` carries home, clock, the adapter factory, the secret-store factory and the secret reader so tests can inject them. |
 | Phase 0 | `doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`. |
@@ -189,10 +193,9 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### Phase 1: Core token stack (v1.0)
 
-Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0).
+Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0).
 
 Not done, in order:
-5. Generated shared rules file.
 6. RTK.
 7. code-review-graph.
 8. Claude tier routing.
@@ -220,7 +223,7 @@ Closed items (O1 to O4, O6, O7, O10, O11) are recorded in DECISIONS.md and secti
 
 ## 9. Known conflicts in the source docs
 
-None known. Rechecked 2026-12-03 after the v0.5.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on the hook, the gateway, `run`, secrets, versioning and item order). Decision (p) said the gateway would need no code change. That was wrong (it needs a key header). Decision an records the correction. Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
+None known. Rechecked 2026-12-03 after the v0.6.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on the shared rules file, the hook, the gateway, `run`, secrets, versioning and item order). Decision (p) said the gateway would need no code change. That was wrong (it needs a key header). Decision an records the correction. Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
 
 ## 10. Audit status (2026-12-03)
 
@@ -247,7 +250,7 @@ Public scrub (O6), 2026-12-03:
 
 - Use `uv run` for everything. Bare `python3` cannot import the package.
 - Test command: `uv run python -m unittest discover -s tests`.
-- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.5.0: 98% overall, `claude_hooks.py` 99%, `hook_handler.py` 97%, `gateway.py` 96%, `gateway_cli.py`, `adapters.py`, `runner.py`, `secretstore.py`, `secrets_cli.py` 100%, lowest `fileio.py` at 84%.
+- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.6.0: 98% overall, `shared_rules.py` 100%, `claude_hooks.py` 99%, `hook_handler.py` 97%, `gateway.py` 96%, `gateway_cli.py`, `adapters.py`, `runner.py`, `secretstore.py`, `secrets_cli.py` 100%, lowest `fileio.py` at 84%.
 - Do not add dependencies. Pin exact versions. Extras pins: releases at least 14 days old unless a published security fix requires newer (owner, 2026-12-03). Exception: `keyring` and `keyrings.cryptfile` as a pinned optional extra (item 2), never imported by the core at import time.
 - Phase 1 sequencing (owner, 2026-12-03): work on local branch `phase1`. Finish one item (tests, docs, version bump), report, and wait for the owner's "commit" before starting the next.
 - Do not touch `.github/`, ROADMAP.md or DECISIONS.md unless asked.
@@ -263,8 +266,7 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (items 1 to 3 committed as v0.2.0, v0.3.0 and v0.4.0; item 4 built as v0.5.0, awaiting commit):
-5. Generated shared rules file.
+Phase 1 order, from section 7 (items 1 to 4 committed as v0.2.0 to v0.5.0; item 5 built as v0.6.0, awaiting commit):
 6. RTK. Needs O9 first.
 7. code-review-graph.
 8. Claude tier routing.

@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.6.0 - unreleased
+
+Phase 1 item 5: shared rules file.
+
+Added:
+
+- `src/notostack/data/shared_rules.md`: the one source for the shared rules text. It is a template filled from `rules.json` (`$tiers`, `$task_rules`, `$subagents`). `<home>/shared_rules.md` replaces it whole.
+- `notostack.shared_rules`: `render` (the only generator), `TARGETS` (one target: the Claude Code `~/.claude/CLAUDE.md` block `routing`), and `install`/`uninstall` (library functions; the CLI comes in item 10). Each target gets a copy, not a symlink. Install is idempotent, is tracked in the manifest `blocks` list, and round-trips byte-identically.
+
+Changed:
+
+- The v0.5.0 CLAUDE.md advice is now the shared rules file. It renders the same text from the same data. `claude_hooks.render_advice` was removed, and `claude_hooks.install`/`uninstall` now handle only the `settings.json` hook. The CLAUDE.md block moved to `shared_rules.install`/`uninstall`.
+- An unknown or malformed placeholder in the template is an error before anything is written.
+
 ## v0.5.0 - unreleased
 
 Phase 1 item 4: hooks and the CLAUDE.md fallback.

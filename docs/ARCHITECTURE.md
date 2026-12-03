@@ -16,7 +16,8 @@
 | `gateway.py` | LiteLLM gateway. `install`/`uninstall` (consent, `<home>/gateway/venv` from a shipped hash lock, `.pth` refusal, binary removal, manifest entry), `render_config` (catalog plus manifest secrets, per profile), `start`/`stop`/`status` (127.0.0.1, scrubbed env, fresh master key, own process group). |
 | `gateway_cli.py` | The `gateway start`, `gateway stop` and `gateway status` commands. |
 | `hook_handler.py` | Claude Code `PreToolUse` hook, run as `python -m notostack.hook_handler --home <home>`. `HANDLERS` maps tool name to handler, and the installed matcher is built from its keys. `route_subagent` sets or lowers an `Agent` call's model to the routed Claude tier. Fails open. |
-| `claude_hooks.py` | `install`/`uninstall` of the hook group in `~/.claude/settings.json` (exact-match removal, containers removed only if created) and the routing-advice block in `~/.claude/CLAUDE.md` (`render_advice`, generated from `rules.json`). |
+| `claude_hooks.py` | `install`/`uninstall` of the hook group in `~/.claude/settings.json` (exact-match removal, containers removed only if created). |
+| `shared_rules.py` | The shared rules file. `render` fills the template `data/shared_rules.md` (or `<home>/shared_rules.md`) from `rules.json`. `TARGETS` lists where copies go (the Claude Code `CLAUDE.md` block `routing`). `install`/`uninstall` write and remove the copies as marked blocks, tracked in the manifest `blocks`. |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
 Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.

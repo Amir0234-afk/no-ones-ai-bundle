@@ -97,10 +97,10 @@ Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` recor
 
 ## Claude Code hook and CLAUDE.md advice
 
-`notostack.claude_hooks.install` adds these to Claude Code's user settings (`~/.claude`). `notostack install` will call it once item 10 wires it up.
+`notostack.claude_hooks.install` adds the hook and `notostack.shared_rules.install` adds the advice, both to Claude Code's user settings (`~/.claude`). `notostack install` will call both once item 10 wires them up.
 
 - One `PreToolUse` hook group in `settings.json`, matching the `Agent` tool (and its older name `Task`). When Claude starts a subagent, the hook maps its `subagent_type` to a task type with the `subagents` table in `rules.json`, estimates the size from the prompt (4 characters per token), and routes it among the Claude tiers. If the call names no model, the hook sets the routed tier. If it names a higher tier, the hook lowers it. A lower or equal tier, or a model outside haiku, sonnet and opus, is left alone. Each change comes with a note to Claude naming the new model and the reason.
-- A marked block in `CLAUDE.md` with routing advice generated from `rules.json`. The markers are HTML comments, which Claude Code strips before reading the file.
+- A marked block in `CLAUDE.md` with the shared rules: routing advice rendered from the template `shared_rules.md` and `rules.json`. Put your own `<home>/shared_rules.md` there to change the wording. It can use `$tiers`, `$task_rules` and `$subagents`, and any other `$` must be written `$$`. The markers are HTML comments, which Claude Code strips before reading the file. Claude Code's `CLAUDE.md` is the only target for now. Other agents come after V1.
 
 The hook fails open: if notostack itself fails, the call goes ahead unchanged. It never blocks a call and never changes permission prompts. There is no switch to turn it off; uninstalling removes it. `uninstall` removes only the group notostack added, even after Claude Code has reordered `settings.json`, and deletes a key or file only if notostack created it.
 

@@ -46,9 +46,9 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 | Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, committed locally on `phase1` (aa170a6), CI changes in f57ea82. Not pushed. Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). Native keychains on Windows, macOS and Linux not exercised. |
 | Phase 1 item 3: LiteLLM gateway (`gateway`, `gateway` CLI, hash locks) | v0.4.0, committed locally on `phase1` (ec5d10e). Not pushed. Wheel checked 2026-12-03: both locks present. Verified on Linux x86_64 on 2026-12-03. A real install into a home path with a space, `gateway start --profile laptop`, then `run` through the gateway to Ollama `qwen2.5:0.5b`: answered, ledger recorded, actual model from the header. Then `stop` (no strays) and `uninstall` (dir and manifest entry gone). macOS arm64 lock resolved and scanned but not run. Not supported on Windows, a named exception to principle 7 (O12). |
 | Phase 1 item 4: hooks and CLAUDE.md fallback (`hook_handler`, `claude_hooks`, `subagents` table) | v0.5.0, committed locally on `phase1` (93a23af), CI commit f35a006. Not pushed. O10 verified 2026-12-03 on Claude Code 2.1.335. The install and uninstall round trip was verified in a throwaway home: byte-identical, and correct after a real Claude Code rewrite. Proven live once (DECISIONS be). Library functions only; CLI in item 10. |
-| Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, built on `phase1`, awaiting owner "commit". One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
+| Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, committed locally on `phase1` (b002658). Not pushed. Wheel checked 2026-12-03, including a render from an installed wheel. One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
+| Phase 1 remaining | code-review-graph (v0.7.0), Claude tier routing, chat pack, wiring `install` and `uninstall`. RTK was evaluated and rejected for V1 (DECISIONS bw). |
 | Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
@@ -65,7 +65,6 @@ Test count: 361, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus 
 | CI | `.github/workflows/ci.yml`: `test` (3 OS x Python 3.10, 3.12, 3.14), `wheel`, `install` (real round trip). Only third-party action is `actions/checkout`, pinned by SHA. | Proves the three-OS round trip and the 3.10 floor. |
 | Gateway (V1) | LiteLLM 1.110.1 (MIT) `[proxy]`, own venv at `<home>/gateway/venv` (Python 3.12), installed `--no-deps --require-hashes` from shipped locks (Linux x86_64, macOS arm64; 118 packages). Without `litellm-enterprise` and without the `litellm-gateway` binary. `semver` 3.1.3 security exception. DECISIONS af to as. | Mature, OpenAI-compatible. Others after V1. |
 | Local inference (V1) | Ollama (laptop, 11434), llama-swap (PC) | Both machines in use. |
-| Compression (V1) | RTK for Bash output | One tool first. Licence (BUSL-1.1) needs review before its phase. |
 | Code graph (V1) | code-review-graph (MIT) | One tool first. |
 | Secrets | `keyring==25.7.0` (MIT), fallback `keyrings.cryptfile==1.3.9` (MIT) at `<home>/secrets.cfg`. Optional extra `notostack[secrets]`, 19 exact pins. Verified 2026-12-03 (DECISIONS v to x). Extras pins use releases at least 14 days old unless a published security fix requires newer (DECISIONS ae). | Native keychain where it exists. Never a plaintext backend. |
 | Claude tier routing | `claude -p --model <tier> --output-format json`, after the graph layer | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`. |
@@ -195,9 +194,8 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0).
 
-Not done, in order:
-6. RTK.
-7. code-review-graph.
+Not done, in order (item numbers kept; item 6, RTK, was evaluated and rejected for V1 on 2026-12-03, DECISIONS bw, and produced no version):
+7. code-review-graph (v0.7.0).
 8. Claude tier routing.
 9. Chat pack (README and Project instructions, advisory only).
 10. Wire `install` and `uninstall` (added by the owner 2026-12-03).
@@ -218,7 +216,7 @@ Closed items (O1 to O4, O6, O7, O10, O11) are recorded in DECISIONS.md and secti
 | O7 note | npm `notistack` (about 2.6 million downloads a week) is a name-confusion risk for `notostack`. Recorded, not blocking. | Owner | Before publishing or announcing. |
 | O5 | Accepted. Deleting a held lock file on Windows has no test. Documented in README Known limits. | Owner | Revisit if a Windows lock bug is reported. |
 | O8 | Accepted, not extracted. `registry.py` and `manifest.py` raise different exception classes and use different messages. Reason in DECISIONS.md. | Owner | Revisit if a third validator appears. |
-| O9 | RTK BUSL-1.1 and context-mode ELv2 licence review. | Owner | Before the Phase 1 item "RTK installed and configured", and before context-mode joins any phase. |
+| O9 | context-mode ELv2 licence review. The RTK part is closed: RTK was reviewed (DECISIONS bm to bt) and then rejected for V1 (bw). | Owner | Before context-mode joins any phase. |
 | O12 | Gateway on Windows. Decided 2026-12-03: unsupported for now, a named exception to principle 7. LiteLLM needs `pywin32` 312 there (through `mcp`), which installs `pywin32.pth` (`import pywin32_bootstrap`), and the no-`.pth` rule refuses it. Does not block other items. | Owner | Revisit after item 10, and only if a Windows lock can be built and tested on `windows-latest` CI. If revisited, the only allowed `.pth` is `pywin32.pth`, matched by exact content hash against the pinned wheel. No blanket `.pth` allowance. |
 
 ## 9. Known conflicts in the source docs
@@ -266,9 +264,8 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (items 1 to 4 committed as v0.2.0 to v0.5.0; item 5 built as v0.6.0, awaiting commit):
-6. RTK. Needs O9 first.
-7. code-review-graph.
+Phase 1 order, from section 7 (items 1 to 4 committed as v0.2.0 to v0.5.0; item 5 committed as v0.6.0):
+7. code-review-graph (v0.7.0). Item 6 (RTK) was dropped after measurement (DECISIONS bw).
 8. Claude tier routing.
 9. Chat pack (README and Project instructions, advisory only).
 10. Wire `install` and `uninstall`.

@@ -63,7 +63,7 @@ def route_subagent(tool_input: dict[str, Any], home: Path, now: float) -> Output
 
 
 # Tool name to handler. The installed matcher is built from these keys, so routing another
-# tool (RTK on Bash, item 6) is one more entry here; install then replaces the recorded group.
+# tool is one more entry here; install then replaces the recorded group.
 HANDLERS: dict[str, Callable[[dict[str, Any], Path, float], Output | None]] = {
     "Agent": route_subagent,
     "Task": route_subagent,  # the Agent tool's earlier name

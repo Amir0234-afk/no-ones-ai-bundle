@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-03. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-03, after the public release of v0.1.0. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -18,7 +18,7 @@ Snapshot: 2026-12-03. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CO
 | Home dir | `$NOTOSTACK_HOME`, default `~/.notostack` |
 | Owner / brand | No One's Studio |
 | License | MIT, holder "No One's Studio", 2026 |
-| Repo | `Amir0234-afk/no-ones-ai-bundle`. Private until the owner merges `release-prep`, moves the `v0.1.0` tag and switches visibility (section 8). |
+| Repo | `Amir0234-afk/no-ones-ai-bundle`, public since 2026-12-03. Private vulnerability reporting is on. |
 | Branch | `main` |
 | Runtime | Python 3.10+, managed with uv |
 | Platforms | Native Windows, Linux, macOS |
@@ -40,14 +40,14 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 
 | Phase | State |
 |---|---|
-| Phase 0: Foundation | Built. Green on CI across Linux, Windows, macOS. |
-| Phase 1 step 1: router, ledger, `route` and `ledger` CLI | Built and green on CI: all 14 jobs (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh) on `main` at 31efc4a, run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46979852705. |
-| Release prep | Branch `release-prep`: public docs, SECURITY.md, package metadata, .gitignore fixes. No code change. |
+| Phase 0: Foundation | Released as v0.1.0. Green on CI across Linux, Windows, macOS. |
+| Phase 1 step 1: router, ledger, `route` and `ledger` CLI | Released as v0.1.0. |
+| Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
 | Phase 1 remaining | LiteLLM gateway, keyring, hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack. |
 | Phase 1 "Done when" | Not met. Nothing calls `ledger record` automatically. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 250. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
+Test count: 250, run 2026-12-03 (`OK (skipped=4)` on Linux). Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -176,40 +176,33 @@ Codex CLI integration, CLI-Anything skill, output-prose layer (Caveman, Ponytail
 
 ## 8. Open items
 
-| ID | Item | Action |
-|---|---|---|
-| O1 | The `v0.1.0` tag points at the rename commit, before the routing work. Nothing was published from it (no GitHub release, no PyPI or npm package as of 2026-12-03). | Owner: after merging `release-prep`, move `v0.1.0` to the merge commit. Version stays 0.1.0. |
-| O5 | Deleting a held lock file on Windows is not tested. `os.replace` contention on Windows is covered only by the retry unit tests and the concurrency test passing on `windows-latest`. | Accepted. Documented in README Known limits. |
-| O6 | Repo visibility is private | Owner: switch to public after O1. The scrub is done (section 10). |
-| O9 | RTK BUSL-1.1 and context-mode ELv2 licence terms | Required before the Phase 1 item "RTK installed and configured", and before context-mode joins any phase. Not a blocker for going public. |
-| O10 | `claude plugin` subcommands on the target Claude Code version | Required before the Phase 1 item "Hooks (`PreToolUse`)", and before CLI-Anything (Phase 1.x). Not a blocker for going public. |
+Closed items (O1 to O4, O6, O7, O11) are recorded in DECISIONS.md and section 10.
 
-Resolved on 2026-12-03:
-- O2 and O11: CI green on all three OSes, including the macOS install job.
-- O3 and O4: Windows `msvcrt` lock and Python 3.10 pass on CI.
-- O7: `notostack` is not taken on PyPI or npm. `notistack` on npm exists with about 2.6 million downloads a week, so the confusion risk stays. Re-check before publishing.
-- O8: accepted, not extracted (see DECISIONS.md).
+| ID | Item | Owner | Trigger |
+|---|---|---|---|
+| PyPI | Not published. Optional. Check that https://pypi.org/pypi/notostack/json returns 404 first (it did on 2026-12-03). Build with `uv build`, publish with `uv publish`. | Owner | Owner decides to publish. |
+| O7 note | npm `notistack` (about 2.6 million downloads a week) is a name-confusion risk for `notostack`. Recorded, not blocking. | Owner | Before publishing or announcing. |
+| O5 | Accepted. Deleting a held lock file on Windows has no test. Documented in README Known limits. | Owner | Revisit if a Windows lock bug is reported. |
+| O8 | Accepted, not extracted. `registry.py` and `manifest.py` raise different exception classes and use different messages. Reason in DECISIONS.md. | Owner | Revisit if a third validator appears. |
+| O9 | RTK BUSL-1.1 and context-mode ELv2 licence review. | Owner | Before the Phase 1 item "RTK installed and configured", and before context-mode joins any phase. |
+| O10 | `claude plugin` subcommands on the target Claude Code version. | Owner | Before the Phase 1 item "Hooks (`PreToolUse`)", and before CLI-Anything (Phase 1.x). |
 
 ## 9. Known conflicts in the source docs
 
-None open. On 2026-12-03:
-- The DECISIONS.md Locked table was renamed to `notostack`.
-- The OPEN rows for Phase 0 close, macOS CI and the Python 3.10 floor were closed with CI evidence.
-- AUDIT_REPORT.md was marked superseded.
-- The CHANGELOG v0.1.0 entry notes the tag move.
+None known. Checked 2026-12-03 against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
 
 ## 10. Audit status (2026-12-03)
 
 | ID | Finding | Status |
 |---|---|---|
 | F1 | `fileio` lock-poll path untested | Fixed (test added) |
-| F2 | Windows `msvcrt` lock on empty file | Verified on `windows-latest` CI, Python 3.10, 3.12, 3.14. No code change needed. |
+| F2 | Windows `msvcrt` lock on empty file | Closed. Verified on `windows-latest`, Python 3.10, 3.12, 3.14, in run 46999590875 (all 14 jobs green). No code change needed. |
 | F3 | Catalog directory silently fell back to defaults | Fixed (decision i) |
 | F4 | Unknown model id grew the ledger | Fixed (decision a) |
 | F5 | Lock file deletion breaks exclusion | Fixed in README (documented) |
 | F6 | Ranking order undocumented | Fixed in README and decision b |
 | F7 | Naive `retry-after` date untested | Fixed (test added) |
-| F8 | Python 3.10 unverified | Verified on CI on all three OSes |
+| F8 | Python 3.10 unverified | Closed. Verified on ubuntu, windows and macos in run 46999590875. |
 
 Corrupt-ledger recovery after the F4 change was run by hand on 2026-12-03: exit 0, warning, `.bad-<timestamp>` copy holds the original, fresh ledger holds the new entry.
 
@@ -217,14 +210,34 @@ Public scrub (O6), 2026-12-03:
 - No local paths, usernames, hostnames, emails or secrets in tracked files.
 - No secrets and none of the listed confidential names in any revision.
 - ROADMAP.md, DECISIONS.md and AUDIT_REPORT.md were never tracked.
-- History carries one author identity. That is an owner decision; see the release report.
+- History was rewritten before going public. It now carries one commit identity, a GitHub noreply address, set per repo in the working clone. Old commit SHAs and old CI runs no longer exist.
 
 ## 11. Rules for agents
 
 - Use `uv run` for everything. Bare `python3` cannot import the package.
 - Test command: `uv run python -m unittest discover -s tests`.
-- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured: 97% overall, lowest `fileio.py` at 83% on Linux.
+- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux: 98% overall, lowest `fileio.py` at 84%.
 - Do not add dependencies. Pin exact versions.
 - Do not touch `.github/`, ROADMAP.md or DECISIONS.md unless asked.
 - Never put local paths, secrets or confidential project names in committed files.
 - Do not invent roadmap items. A new phase needs the owner's decision recorded in DECISIONS.md.
+
+Release procedure notes (learned 2026-12-03):
+- Fresh clones have no local `release-prep` branch. Merge `origin/release-prep`.
+- gh 2.46.0 has no `--accept-visibility-change-consequences` flag. Change visibility with `gh api -X PATCH repos/<owner>/<repo> -f visibility=public`.
+- Private vulnerability reporting can only be enabled after the repo is public. `gh api -X PUT repos/<owner>/<repo>/private-vulnerability-reporting` returns 404 while the repo is private.
+- After changing history, re-clone. Do not reuse the old clone.
+- Check identity with `git config --local user.name` and `user.email` before any commit or tag. Never set them globally for this repo.
+
+## 12. Next work
+
+Phase 1 order, from section 7:
+1. A caller that runs `ledger record` automatically. First, because it blocks "Done when" and lets the ledger collect real data before gateway work.
+2. Keyring-backed secrets.
+3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
+4. Hooks and the CLAUDE.md fallback. Needs O10 first.
+5. Generated shared rules file.
+6. RTK. Needs O9 first.
+7. code-review-graph.
+8. Claude tier routing.
+9. Chat pack (README and Project instructions, advisory only).

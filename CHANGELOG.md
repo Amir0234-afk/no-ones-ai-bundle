@@ -2,7 +2,7 @@
 
 ## v0.1.0 - 2026-12-03
 
-Not yet tagged on this content. The existing `v0.1.0` tag points at the rename commit and moves to the release commit before release. Nothing was published from the old tag.
+Released 2026-12-03, tagged v0.1.0 on 92dc02d.
 
 Added:
 

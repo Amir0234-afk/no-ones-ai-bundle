@@ -48,7 +48,7 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 | Phase 1 item 4: hooks and CLAUDE.md fallback (`hook_handler`, `claude_hooks`, `subagents` table) | v0.5.0, committed locally on `phase1` (93a23af), CI commit f35a006. Not pushed. O10 verified 2026-12-03 on Claude Code 2.1.335. The install and uninstall round trip was verified in a throwaway home: byte-identical, and correct after a real Claude Code rewrite. Proven live once (DECISIONS be). Library functions only; CLI in item 10. |
 | Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, committed locally on `phase1` (b002658). Not pushed. Wheel checked 2026-12-03, including a render from an installed wheel. One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | code-review-graph (v0.7.0), Claude tier routing, chat pack, wiring `install` and `uninstall`. RTK was evaluated and rejected for V1 (DECISIONS bw). |
+| Phase 1 remaining | Claude tier routing (v0.7.0), chat pack, wiring `install` and `uninstall`. RTK (DECISIONS bw) and code-review-graph (DECISIONS cb, pending owner confirmation) were evaluated and rejected for V1. |
 | Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
@@ -58,16 +58,15 @@ Test count: 361, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus 
 
 | Area | Choice | Reason |
 |---|---|---|
-| Core and CLI | Python 3.10+, stdlib `unittest` | One runtime for LiteLLM, code-review-graph and our tools. No test dependency. |
+| Core and CLI | Python 3.10+, stdlib `unittest` | One runtime for LiteLLM and our tools. No test dependency. |
 | Installers | `install.sh` (POSIX sh), `install.ps1` (PowerShell 5.1 and 7). Each bootstraps uv, then calls the core. | Native shells, no Node. |
 | uv | `0.11.23`, versioned Astral installer, SHA-256 verified, shell profiles never edited. Existing uv is reused, never upgraded. | Pinned, one path on all OSes. Hashes in DECISIONS.md. |
 | Build backend | `uv_build==0.11.23` | Pin-everything rule. |
 | CI | `.github/workflows/ci.yml`: `test` (3 OS x Python 3.10, 3.12, 3.14), `wheel`, `install` (real round trip). Only third-party action is `actions/checkout`, pinned by SHA. | Proves the three-OS round trip and the 3.10 floor. |
 | Gateway (V1) | LiteLLM 1.110.1 (MIT) `[proxy]`, own venv at `<home>/gateway/venv` (Python 3.12), installed `--no-deps --require-hashes` from shipped locks (Linux x86_64, macOS arm64; 118 packages). Without `litellm-enterprise` and without the `litellm-gateway` binary. `semver` 3.1.3 security exception. DECISIONS af to as. | Mature, OpenAI-compatible. Others after V1. |
 | Local inference (V1) | Ollama (laptop, 11434), llama-swap (PC) | Both machines in use. |
-| Code graph (V1) | code-review-graph (MIT) | One tool first. |
 | Secrets | `keyring==25.7.0` (MIT), fallback `keyrings.cryptfile==1.3.9` (MIT) at `<home>/secrets.cfg`. Optional extra `notostack[secrets]`, 19 exact pins. Verified 2026-12-03 (DECISIONS v to x). Extras pins use releases at least 14 days old unless a published security fix requires newer (DECISIONS ae). | Native keychain where it exists. Never a plaintext backend. |
-| Claude tier routing | `claude -p --model <tier> --output-format json`, after the graph layer | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`. |
+| Claude tier routing | `claude -p --model <tier> --output-format json`. Was sequenced "after the graph layer", which was rejected for V1 (O13). | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`. |
 | Enforcement | One `PreToolUse` hook group in user-scope `~/.claude/settings.json`, managed by exact match (manifest `hooks`), plus a CLAUDE.md marked block generated from `rules.json` (DECISIONS au to bf). | Hooks are stronger. CLAUDE.md covers sessions where hooks are off. The plugin route was rejected (leftovers, no byte-identical round trip). |
 | Shared rules | One template `data/shared_rules.md` filled from `rules.json` by `shared_rules.render`, copied as a marked block into each target. One target in V1: the Claude Code `CLAUDE.md` block. Symlinks after V1. DECISIONS bg to bk. | Simpler first. One generator, so the advice cannot drift. |
 | Delegation | CLI first. Sub-agents with own context before V1.x. | Simplest working path first. |
@@ -194,9 +193,8 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0).
 
-Not done, in order (item numbers kept; item 6, RTK, was evaluated and rejected for V1 on 2026-12-03, DECISIONS bw, and produced no version):
-7. code-review-graph (v0.7.0).
-8. Claude tier routing.
+Not done, in order (item numbers kept; items 6, RTK, and 7, code-review-graph, were evaluated and rejected for V1 on 2026-12-03, DECISIONS bw and cb, and produced no version):
+8. Claude tier routing (v0.7.0).
 9. Chat pack (README and Project instructions, advisory only).
 10. Wire `install` and `uninstall` (added by the owner 2026-12-03).
 
@@ -218,6 +216,7 @@ Closed items (O1 to O4, O6, O7, O10, O11) are recorded in DECISIONS.md and secti
 | O8 | Accepted, not extracted. `registry.py` and `manifest.py` raise different exception classes and use different messages. Reason in DECISIONS.md. | Owner | Revisit if a third validator appears. |
 | O9 | context-mode ELv2 licence review. The RTK part is closed: RTK was reviewed (DECISIONS bm to bt) and then rejected for V1 (bw). | Owner | Before context-mode joins any phase. |
 | O12 | Gateway on Windows. Decided 2026-12-03: unsupported for now, a named exception to principle 7. LiteLLM needs `pywin32` 312 there (through `mcp`), which installs `pywin32.pth` (`import pywin32_bootstrap`), and the no-`.pth` rule refuses it. Does not block other items. | Owner | Revisit after item 10, and only if a Windows lock can be built and tested on `windows-latest` CI. If revisited, the only allowed `.pth` is `pywin32.pth`, matched by exact content hash against the pinned wheel. No blanket `.pth` allowance. |
+| O13 | Item 8 sequencing. ROADMAP said Claude tier routing starts "after the graph layer is in place" (the graph would reduce the unreliability of subagent memory). The graph layer was rejected for V1 (DECISIONS cb). Does item 8 go ahead without it, or need a different precondition? | Owner | Before item 8 starts. |
 
 ## 9. Known conflicts in the source docs
 
@@ -265,7 +264,6 @@ Release procedure notes (learned 2026-12-03):
 ## 12. Next work
 
 Phase 1 order, from section 7 (items 1 to 4 committed as v0.2.0 to v0.5.0; item 5 committed as v0.6.0):
-7. code-review-graph (v0.7.0). Item 6 (RTK) was dropped after measurement (DECISIONS bw).
-8. Claude tier routing.
+8. Claude tier routing (v0.7.0). Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb; item 7 pending owner confirmation). O13 first.
 9. Chat pack (README and Project instructions, advisory only).
 10. Wire `install` and `uninstall`.

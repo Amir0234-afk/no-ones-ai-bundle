@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: Phase 0 (v0.1) and the first Phase 1 step (router, quota ledger, `route` and `ledger` commands). `version`, `doctor`, `consent`, `route` and `ledger` work. `install` and `uninstall` are stubs.
+Status: v0.2.0. Phase 0, the router and quota ledger, and `notostack run` (route, call the model, record usage). `version`, `doctor`, `consent`, `route`, `ledger` and `run` work. `install` and `uninstall` are stubs.
 
 ## Install
 
@@ -31,7 +31,7 @@ notostack ledger show [--json]
 notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]...
 ```
 
-`route` picks the cheapest tier that can take the task. The first rule matching task type and size gives a minimum tier. The router walks tiers upward from there and takes the first tier with a model that fits the size (its `context_tokens`, if set) and has budget left. Within a tier it prefers the model with the most remaining budget (see Ranking below), and ties go to catalog order. It never routes below the rule's minimum tier. `route` and `ledger show` never write. `ledger record` is the only writer.
+`route` picks the cheapest tier that can take the task. The first rule matching task type and size gives a minimum tier. The router walks tiers upward from there and takes the first tier with a model that fits the size (its `context_tokens`, if set) and has budget left. Within a tier it prefers the model with the most remaining budget (see Ranking below), and ties go to catalog order. It never routes below the rule's minimum tier. `route` and `ledger show` never write. `ledger record` and `run` write, both through the same locked `ledger.record` function.
 
 Tiers, in order: `local`, `free`, `haiku`, `sonnet`, `opus`. Task types: `trivial`, `explain`, `edit`, `debug`, `review`, `refactor`, `design`.
 
@@ -59,6 +59,28 @@ The shipped thresholds are untuned defaults:
 
 The ledger is `<home>/ledger.json`. Per model it keeps request and token counters in a fixed window (the model's `window_seconds`), plus values reported by response headers. `x-ratelimit-remaining-requests`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` and `retry-after` are read, case-insensitively. Reset values may be `1s`, `6m0s`, `250ms` or plain seconds, and `retry-after` may be seconds or an HTTP date. Malformed values are ignored. `anthropic-ratelimit-*` headers are not read.
 
+## Running a task
+
+```
+notostack run --task-type trivial "rename this variable"
+echo "explain this stack trace" | notostack run --task-type explain --json -
+```
+
+`run` routes the task like `route`, sends the prompt to the chosen model and prints the answer. It then records one request, the tokens the provider reported and any rate-limit headers with `ledger record`. If the call fails, it warns, raises the tier floor one step and routes again, for at most 3 attempts. `--size` defaults to an estimate of 4 characters per token.
+
+A model's `provider` picks the adapter. Providers are listed in `providers.json` as `{"name": "base URL"}`. The shipped file has `{"ollama": "http://127.0.0.1:11434/v1"}`. A file at `<home>/providers.json` replaces it whole. Every provider speaks the OpenAI-compatible `/chat/completions` API. Base URLs must be on localhost (`localhost` or a loopback IP). notostack ignores `http_proxy` and does not follow redirects, so requests never leave the machine. Remote free APIs are reached only through a local gateway.
+
+Example `<home>/models.json` for a local Ollama model (keep the Claude aliases if you want them):
+
+```
+[
+  {"id": "qwen2.5-coder:7b", "tier": "local", "provider": "ollama", "context_tokens": 32000},
+  {"id": "haiku", "tier": "haiku", "provider": "anthropic"}
+]
+```
+
+Exit codes for `run`: `0` success, `1` every attempt failed or nothing above the failed tier could take the task (also bad data files, lock timeout), `2` usage error or empty prompt, `3` no route at the first attempt.
+
 ## Development
 
 ```
@@ -84,7 +106,9 @@ uv run python -m unittest discover -s tests
 - The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. Nothing creates or reads it yet.
 
 - Routing thresholds are untuned defaults, not measurements.
-- The ledger is local to one machine and one `<home>`. Counters are estimates from what was passed to `ledger record`; nothing observes real provider usage yet, and nothing calls `ledger record` automatically.
+- The ledger is local to one machine and one `<home>`. `notostack run` records each call automatically. Usage made outside `notostack run` is not seen unless passed to `ledger record`. A provider that omits `usage.total_tokens` is recorded with 0 tokens.
+- `run` has no adapter for the `anthropic` provider yet (Claude tier routing comes later), so a task that escalates to a Claude tier fails that attempt and moves on.
+- `run` sends one user message and waits up to 300 seconds. There is no streaming and no conversation history.
 - Header-reported remaining values are used until their reset time. Without a reset time they expire 60 seconds after they were recorded. `retry-after` blocks the model until it passes.
 - Windows are fixed, not sliding. A per-window request or token limit without `window_seconds` is rejected. A model with no limits and no header data is treated as unlimited.
 - If the clock goes backwards, the window resets instead of using a negative elapsed time.

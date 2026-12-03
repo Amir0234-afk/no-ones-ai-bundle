@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-03, after the public release of v0.1.0. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-03, v0.2.0 (Phase 1 item 1) on local branch `phase1`, not yet committed. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -27,12 +27,12 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 
 ## 2. Principles
 
-1. Each phase is one feature and one version.
+1. Each Phase 1 item is one feature and one minor version (v0.2.0, v0.3.0, ...). v1.0.0 marks Phase 1 "Done when". Owner decision 2026-12-03.
 2. Install and configure third-party tools. Never vendor or modify their code.
 3. Deterministic routing in code. No LLM call decides routing.
 4. Every change to the user's machine is in the manifest and reversible.
 5. Pin every version. Upgrades are explicit.
-6. Core logic: no new dependencies, no network.
+6. Core logic: no new dependencies, no network. Provider adapters are the edge, not core: stdlib only, localhost URLs only, environment proxies ignored, redirects not followed (owner decision 2026-12-03).
 7. Everything works on Windows, macOS and Linux.
 8. Subscription OAuth is never proxied or routed through a gateway (Anthropic terms).
 
@@ -42,12 +42,13 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 |---|---|
 | Phase 0: Foundation | Released as v0.1.0. Green on CI across Linux, Windows, macOS. |
 | Phase 1 step 1: router, ledger, `route` and `ledger` CLI | Released as v0.1.0. |
+| Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, built on local branch `phase1`, awaiting owner "commit". Verified on Linux. Windows and macOS not run yet (CI runs only after a push). |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | LiteLLM gateway, keyring, hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack. |
-| Phase 1 "Done when" | Not met. Nothing calls `ledger record` automatically. |
+| Phase 1 remaining | Keyring, LiteLLM gateway, hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
+| Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 250, run 2026-12-03 (`OK (skipped=4)` on Linux). Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
+Test count: 277, run 2026-12-03 (`OK (skipped=4)` on Linux). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -76,12 +77,13 @@ Test count: 250, run 2026-12-03 (`OK (skipped=4)` on Linux). Skips depend on the
 |---|---|
 | `notostack route --task-type T --size N [--json]` | Deterministic router. Never routes below the matching rule's minimum tier. Walks tiers upward from the minimum. Read-only. |
 | `notostack ledger show [--json]` | Prints the ledger. Read-only. |
-| `notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]` | The only writer of the ledger. |
+| `notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]` | Manual ledger write. |
+| `notostack run --task-type T [--size N] [--json] PROMPT` | Routes, calls the model through its provider adapter, records the call in the ledger (through `ledger.record`, the only write path), escalates one tier on failure, at most 3 attempts. `-` reads the prompt from stdin. |
 | `doctor`, `consent`, `version` | Phase 0. `install` and `uninstall` are stubs. |
 
 ### 5.2 Tier ladder
 
-local, then free API, then Haiku, then Sonnet, then Opus. Tier order and `next_tier` exist in the router. Automatic escalation after a failed attempt is not wired.
+local, then free API, then Haiku, then Sonnet, then Opus. Tier order and `next_tier` exist in the router. `route` takes an optional `min_tier` floor. `run` escalates after a failed attempt by setting the floor to `next_tier` of the failed tier, at most 3 attempts in total.
 
 ### 5.3 Ranking within a tier
 
@@ -103,6 +105,14 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 - `os.replace` retry: `PermissionError` only, 1 attempt plus 5 retries, 20 ms sleep. Lock poll 20 ms, timeout 10 s, then `LockTimeout`.
 - Corrupt ledger: `ledger record` copies it to `ledger.json.bad-<timestamp>` (with `-N` suffix on collision) and starts fresh. `route` and `ledger show` warn, use an empty in-memory ledger and never modify disk.
 
+### 5.4a Runs and adapters
+
+- An adapter is a callable `(model_id, prompt) -> Completion(text, model, tokens, headers)`. Failure raises `AdapterError`. Its `headers` are set when the provider answered and are `None` when nothing answered.
+- `providers.json` maps provider name to an OpenAI-compatible base URL. Shipped: `{"ollama": "http://127.0.0.1:11434/v1"}`. `<home>/providers.json` replaces it whole. Non-loopback URLs are rejected (exit 1).
+- The model's `provider` picks the adapter. A provider without an adapter is a failed attempt.
+- A successful call records 1 request, the reported `usage.total_tokens` (0 if missing) and the response headers. A failed call that got a response records 1 request, 0 tokens and its headers, so `retry-after` blocks the model. A failed call without a response records nothing.
+- Without `--size`, size is estimated at 4 characters per token.
+
 ### 5.5 Catalog and rules
 
 - Shipped `models.json` and `rules.json` in `src/notostack/data/`. A file of the same name in `<home>` replaces the shipped one whole.
@@ -115,9 +125,9 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | runtime error: bad catalog or rules file (including a path that exists but is not a readable file), lock timeout, unreadable file, no matching rule |
-| 2 | usage error: argparse errors (unknown task type, bad or negative size, missing arguments), unknown model id in `ledger record` |
-| 3 | no route: every tier from the minimum up is exhausted or has no fitting model |
+| 1 | runtime error: bad catalog, rules or providers file (including a path that exists but is not a readable file), lock timeout, unreadable file, no matching rule; `run`: every attempt failed, or nothing above the failed tier routes |
+| 2 | usage error: argparse errors (unknown task type, bad or negative size, missing arguments), unknown model id in `ledger record`, empty prompt in `run` |
+| 3 | no route: every tier from the minimum up is exhausted or has no fitting model (`run`: at the first attempt) |
 
 The CLI rejects unknown task type and negative size at argument parsing (exit 2). Library callers get `RouteError`.
 
@@ -129,13 +139,15 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | `fileio.py` | `file_lock`, `atomic_write_text`, `replace_with_retry`, `LockTimeout`. |
 | `ledger.py` | Ledger types, `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record`, `UnknownModel`. |
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure, no I/O. |
-| `routing_cli.py` | `route` and `ledger` commands and their exit handling. |
-| `cli.py` | Entry point. `Context` carries home and clock so tests can inject them. |
+| `adapters.py` | `Completion`, `AdapterError`, `openai_compatible`, `load_providers`, `build_adapters`, `is_loopback_url`. |
+| `runner.py` | `run_task`, `RunResult`, `Attempt`, `TaskFailed`, `estimate_tokens`. |
+| `routing_cli.py` | `route`, `ledger` and `run` commands and their exit handling. |
+| `cli.py` | Entry point. `Context` carries home, clock and the adapter factory so tests can inject them. |
 | Phase 0 | `doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`. |
 
 ### 5.8 Files under `$NOTOSTACK_HOME`
 
-`models.json` (optional), `rules.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`.
+`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`.
 
 ## 6. Phase 0 machinery (locked)
 
@@ -155,11 +167,10 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### Phase 1: Core token stack (v1.0)
 
-Done: `notostack route`, the escalation ladder (tier order only), the quota ledger.
+Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0).
 
-Not done, in suggested order:
-1. A caller that runs `ledger record` automatically. This is the smallest piece, and it blocks "Done when". Do it first so the ledger collects real data before gateway work.
-2. Keyring-backed secrets.
+Not done, in order:
+2. Keyring-backed secrets (encrypted-file fallback through `keyrings.cryptfile`, owner decision 2026-12-03).
 3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
 4. Hooks and the CLAUDE.md fallback.
 5. Generated shared rules file.
@@ -167,6 +178,7 @@ Not done, in suggested order:
 7. code-review-graph.
 8. Claude tier routing.
 9. Chat pack (README and Project instructions, advisory only).
+10. Wire `install` and `uninstall` (added by the owner 2026-12-03).
 
 Done when: a task routed to a local model returns a result, the ledger records it, and a Claude tier call logs the model that actually ran.
 
@@ -189,7 +201,7 @@ Closed items (O1 to O4, O6, O7, O11) are recorded in DECISIONS.md and section 10
 
 ## 9. Known conflicts in the source docs
 
-None known. Checked 2026-12-03 against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
+None known. Rechecked 2026-12-03 after the v0.2.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on `run`, versioning and item order). Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
 
 ## 10. Audit status (2026-12-03)
 
@@ -216,8 +228,9 @@ Public scrub (O6), 2026-12-03:
 
 - Use `uv run` for everything. Bare `python3` cannot import the package.
 - Test command: `uv run python -m unittest discover -s tests`.
-- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux: 98% overall, lowest `fileio.py` at 84%.
-- Do not add dependencies. Pin exact versions.
+- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.2.0: 98% overall, `adapters.py` and `runner.py` 100%, lowest `fileio.py` at 84%.
+- Do not add dependencies. Pin exact versions. Exception: `keyring` and `keyrings.cryptfile` as a pinned optional extra (item 2), never imported by the core at import time.
+- Phase 1 sequencing (owner, 2026-12-03): work on local branch `phase1`. Finish one item (tests, docs, version bump), report, and wait for the owner's "commit" before starting the next.
 - Do not touch `.github/`, ROADMAP.md or DECISIONS.md unless asked.
 - Never put local paths, secrets or confidential project names in committed files.
 - Do not invent roadmap items. A new phase needs the owner's decision recorded in DECISIONS.md.
@@ -231,9 +244,8 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7:
-1. A caller that runs `ledger record` automatically. First, because it blocks "Done when" and lets the ledger collect real data before gateway work.
-2. Keyring-backed secrets.
+Phase 1 order, from section 7 (item 1 built as v0.2.0, awaiting commit):
+2. Keyring-backed secrets. Verify `keyring` and `keyrings.cryptfile` maintenance and licence first.
 3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
 4. Hooks and the CLAUDE.md fallback. Needs O10 first.
 5. Generated shared rules file.
@@ -241,3 +253,4 @@ Phase 1 order, from section 7:
 7. code-review-graph.
 8. Claude tier routing.
 9. Chat pack (README and Project instructions, advisory only).
+10. Wire `install` and `uninstall`.

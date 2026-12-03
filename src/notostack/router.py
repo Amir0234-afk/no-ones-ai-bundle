@@ -90,14 +90,18 @@ def route(
     rules: Sequence[Rule],
     ledger: Ledger,
     now: float,
+    min_tier: str | None = None,
 ) -> Decision:
     if task_type not in TASK_TYPES:
         raise RouteError(f"unknown task type {task_type!r}; expected one of {list(TASK_TYPES)}")
     if isinstance(size_tokens, bool) or not isinstance(size_tokens, int) or size_tokens < 0:
         raise RouteError("size must be a non-negative integer")
+    if min_tier is not None and min_tier not in TIERS:
+        raise RouteError(f"unknown tier {min_tier!r}; expected one of {list(TIERS)}")
     rule = _match_rule(task_type, size_tokens, rules)
+    floor = max(TIERS.index(rule.min_tier), TIERS.index(min_tier) if min_tier else 0)
     skipped: list[tuple[str, str]] = []
-    for tier in TIERS[TIERS.index(rule.min_tier) :]:
+    for tier in TIERS[floor:]:
         chosen, why = _pick([m for m in catalog if m.tier == tier], size_tokens, ledger, now)
         if chosen is not None:
             return Decision(tier, chosen.id, _describe(rule, skipped), tuple(skipped))

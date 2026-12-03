@@ -166,7 +166,7 @@ def parse_rules(text: str, warn: Warn, source: str = RULES_FILENAME) -> tuple[Ru
     return rules
 
 
-def _read_data(home: Path, filename: str) -> tuple[str, str]:
+def read_data(home: Path, filename: str) -> tuple[str, str]:
     override = home / filename
     try:
         if override.exists():
@@ -178,10 +178,10 @@ def _read_data(home: Path, filename: str) -> tuple[str, str]:
 
 
 def load_models(home: Path) -> tuple[Model, ...]:
-    text, source = _read_data(home, MODELS_FILENAME)
+    text, source = read_data(home, MODELS_FILENAME)
     return parse_models(text, source)
 
 
 def load_rules(home: Path, warn: Warn) -> tuple[Rule, ...]:
-    text, source = _read_data(home, RULES_FILENAME)
+    text, source = read_data(home, RULES_FILENAME)
     return parse_rules(text, warn, source)

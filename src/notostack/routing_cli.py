@@ -1,7 +1,10 @@
 import argparse
 import json
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
+
+from notostack.adapters import Adapter, ProviderConfigError
 
 from notostack.catalog import TASK_TYPES, CatalogError, load_models, load_rules
 from notostack.ledger import (
@@ -14,11 +17,13 @@ from notostack.ledger import (
     warn_stderr,
 )
 from notostack.router import NoRoute, RouteError, route
+from notostack.runner import TaskFailed, run_task
 
 FAILURE_EXIT_CODE = 1
 USAGE_EXIT_CODE = 2
 NO_ROUTE_EXIT_CODE = 3
 HEADER_SEPARATOR = ":"
+STDIN_PROMPT = "-"
 
 
 def _non_negative_int(text: str) -> int:
@@ -45,6 +50,11 @@ def add_parsers(subcommands: "argparse._SubParsersAction[argparse.ArgumentParser
     writer.add_argument("--requests", type=_non_negative_int, default=0)
     writer.add_argument("--tokens", type=_non_negative_int, default=0)
     writer.add_argument("--header", action="append", default=[], metavar="'Name: value'")
+    runner = subcommands.add_parser("run", help="route a task, run it on the chosen model, record usage")
+    runner.add_argument("--task-type", required=True, choices=TASK_TYPES)
+    runner.add_argument("--size", type=_non_negative_int, help="task size in tokens (default: estimated)")
+    runner.add_argument("--json", action="store_true", help="print machine-readable output")
+    runner.add_argument("prompt", help="the task text, or - to read it from stdin")
 
 
 def _route(args: argparse.Namespace, home: Path, now: float) -> int:
@@ -129,3 +139,51 @@ def run(args: argparse.Namespace, home: Path, now: float) -> int:
     except (CatalogError, RouteError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE
+
+
+def _attempts_json(attempts: tuple) -> list[dict[str, str | None]]:
+    return [{"tier": a.tier, "model": a.model_id, "error": a.error} for a in attempts]
+
+
+def run_task_command(
+    args: argparse.Namespace,
+    home: Path,
+    clock: Callable[[], float],
+    build_adapters: Callable[[Path], Mapping[str, Adapter]],
+) -> int:
+    prompt = sys.stdin.read() if args.prompt == STDIN_PROMPT else args.prompt
+    if not prompt.strip():
+        print("error: prompt is empty", file=sys.stderr)
+        return USAGE_EXIT_CODE
+    try:
+        result = run_task(
+            prompt, args.task_type, home=home, adapters=build_adapters(home), clock=clock, size_tokens=args.size
+        )
+    except NoRoute as exc:
+        if args.json:
+            print(json.dumps({"error": "no_route", "reason": exc.reason}))
+        print(f"no route: {exc.reason}", file=sys.stderr)
+        return NO_ROUTE_EXIT_CODE
+    except TaskFailed as exc:
+        if args.json:
+            print(json.dumps({"error": "failed", "reason": exc.reason, "attempts": _attempts_json(exc.attempts)}))
+        print(f"error: {exc.reason}", file=sys.stderr)
+        return FAILURE_EXIT_CODE
+    except (CatalogError, ProviderConfigError, RouteError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return FAILURE_EXIT_CODE
+    if args.json:
+        payload = {
+            "tier": result.tier,
+            "model": result.model_id,
+            "actual_model": result.actual_model,
+            "tokens": result.tokens,
+            "text": result.text,
+            "attempts": _attempts_json(result.attempts),
+        }
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        print(result.text)
+        summary = f"model: {result.model_id} ({result.tier}), ran as {result.actual_model}, {result.tokens} tokens"
+        print(summary, file=sys.stderr)
+    return 0

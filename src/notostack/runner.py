@@ -1,0 +1,99 @@
+"""Run one task: route it, call the model through its provider adapter, record usage in the ledger.
+
+On a failed call the tier floor moves up one step (``next_tier``) and the task is routed again,
+for at most ``max_attempts`` calls.
+"""
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from notostack.adapters import Adapter, AdapterError
+from notostack.catalog import load_models, load_rules
+from notostack.ledger import LEDGER_FILENAME, Warn, load_ledger, record, warn_stderr
+from notostack.router import NoRoute, next_tier, route
+
+DEFAULT_MAX_ATTEMPTS = 3
+# ponytail: 4 characters per token is a rough estimate; callers that know the size pass it.
+CHARS_PER_TOKEN = 4
+
+
+class TaskFailed(Exception):
+    def __init__(self, reason: str, attempts: tuple["Attempt", ...]) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.attempts = attempts
+
+
+@dataclass(frozen=True)
+class Attempt:
+    tier: str
+    model_id: str
+    error: str | None
+
+
+@dataclass(frozen=True)
+class RunResult:
+    text: str
+    tier: str
+    model_id: str
+    actual_model: str
+    tokens: int
+    attempts: tuple[Attempt, ...]
+
+
+def estimate_tokens(prompt: str) -> int:
+    return math.ceil(len(prompt) / CHARS_PER_TOKEN)
+
+
+def run_task(
+    prompt: str,
+    task_type: str,
+    *,
+    home: Path,
+    adapters: Mapping[str, Adapter],
+    clock: Callable[[], float],
+    size_tokens: int | None = None,
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    warn: Warn = warn_stderr,
+) -> RunResult:
+    """Route and run one task. Raises NoRoute (nothing routable at first), TaskFailed, CatalogError."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
+    size = estimate_tokens(prompt) if size_tokens is None else size_tokens
+    catalog = load_models(home)
+    rules = load_rules(home, warn)
+    by_id = {model.id: model for model in catalog}
+    ledger_path = home / LEDGER_FILENAME
+    attempts: list[Attempt] = []
+    floor: str | None = None
+    while len(attempts) < max_attempts:
+        try:
+            decision = route(task_type, size, catalog, rules, load_ledger(ledger_path, warn), clock(), floor)
+        except NoRoute as exc:
+            if not attempts:
+                raise
+            raise TaskFailed(f"no higher tier to escalate to: {exc.reason}", tuple(attempts)) from exc
+        model = by_id[decision.model_id]
+        adapter = adapters.get(model.provider)
+        try:
+            if adapter is None:
+                raise AdapterError(f"no adapter for provider {model.provider!r}")
+            completion = adapter(model.id, prompt)
+        except AdapterError as exc:
+            if exc.headers is not None:
+                # The provider answered, so the request counts and its rate-limit headers apply.
+                record(ledger_path, catalog, model.id, 1, 0, clock(), exc.headers, warn)
+            attempts.append(Attempt(decision.tier, model.id, str(exc)))
+            warn(f"{model.id} ({decision.tier}) failed: {exc}")
+            floor = next_tier(decision.tier)
+            if floor is None:
+                break
+            continue
+        record(ledger_path, catalog, model.id, 1, completion.tokens, clock(), completion.headers, warn)
+        attempts.append(Attempt(decision.tier, model.id, None))
+        return RunResult(
+            completion.text, decision.tier, model.id, completion.model, completion.tokens, tuple(attempts)
+        )
+    raise TaskFailed(f"all {len(attempts)} attempts failed", tuple(attempts))

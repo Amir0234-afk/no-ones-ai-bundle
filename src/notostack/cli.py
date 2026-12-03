@@ -1,12 +1,13 @@
 import argparse
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from notostack import __version__
+from notostack.adapters import Adapter, build_adapters
 from notostack.consent import Ask, grant_consent
 from notostack.doctor import DoctorInputs, exit_code, real_inputs, render_json, render_text, run_checks
 from notostack.manifest import empty_manifest
@@ -14,6 +15,7 @@ from notostack.paths import notostack_home
 from notostack.registry import ToolSpec, find_tool, load_bundled_registry
 from notostack.routing_cli import add_parsers as add_routing_parsers
 from notostack.routing_cli import run as run_routing
+from notostack.routing_cli import run_task_command
 
 STUB_COMMANDS = ("install", "uninstall")
 NOT_IMPLEMENTED_EXIT_CODE = 2
@@ -29,6 +31,7 @@ class Context:
     clock: Callable[[], datetime]
     home: Callable[[], Path] = notostack_home
     epoch: Callable[[], float] = time.time
+    adapters: Callable[[Path], Mapping[str, Adapter]] = build_adapters
 
 
 def default_context() -> Context:
@@ -97,5 +100,7 @@ def main(argv: list[str] | None = None, context: Context | None = None) -> int:
         return _run_consent(args, active)
     if args.command in ("route", "ledger"):
         return run_routing(args, active.home(), active.epoch())
+    if args.command == "run":
+        return run_task_command(args, active.home(), active.epoch, active.adapters)
     print(f"notostack {args.command}: not implemented yet", file=sys.stderr)
     return NOT_IMPLEMENTED_EXIT_CODE

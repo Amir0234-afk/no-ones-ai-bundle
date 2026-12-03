@@ -5,12 +5,34 @@ build-backend = "uv_build"
 [project]
 name = "notostack"
 version = "0.1.0"
-description = "No One's AI bundle: installer CLI for lower AI coding token use"
+description = "No One's AI bundle: cross-platform installer and deterministic model router for lower AI coding token use"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
+authors = [{ name = "No One's Studio" }]
+keywords = ["llm", "router", "claude", "tokens", "installer"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Amir0234-afk/no-ones-ai-bundle"
+Repository = "https://github.com/Amir0234-afk/no-ones-ai-bundle"
+Issues = "https://github.com/Amir0234-afk/no-ones-ai-bundle/issues"
+Changelog = "https://github.com/Amir0234-afk/no-ones-ai-bundle/blob/main/CHANGELOG.md"
 
 [project.scripts]
 notostack = "notostack.cli:main"

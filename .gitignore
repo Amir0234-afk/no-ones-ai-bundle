@@ -8,3 +8,5 @@ build/
 ROADMAP.md
 DECISIONS.md
 AUDIT_REPORT.md
+.coverage
+.coverage.*

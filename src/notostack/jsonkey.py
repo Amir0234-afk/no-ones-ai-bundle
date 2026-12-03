@@ -22,7 +22,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _parse(text: str) -> dict[str, Any]:
+def parse_object(text: str) -> dict[str, Any]:
     try:
         data = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
     except json.JSONDecodeError as exc:
@@ -42,7 +42,7 @@ def _detect_indent(text: str) -> str | None:
     return DEFAULT_INDENT
 
 
-def _serialize(data: dict[str, Any], original: str) -> str:
+def serialize_like(data: dict[str, Any], original: str) -> str:
     newline = "\r\n" if "\r\n" in original else "\n"
     try:
         text = json.dumps(data, indent=_detect_indent(original), ensure_ascii=False)
@@ -55,15 +55,15 @@ def _serialize(data: dict[str, Any], original: str) -> str:
 
 
 def set_json_key(text: str, key: str, value: Any) -> str:
-    data = _parse(text)
-    return _serialize({**data, key: value}, text)
+    data = parse_object(text)
+    return serialize_like({**data, key: value}, text)
 
 
 def remove_json_key(text: str, key: str) -> str:
-    data = _parse(text)
+    data = parse_object(text)
     if key not in data:
         return text
-    return _serialize({k: v for k, v in data.items() if k != key}, text)
+    return serialize_like({k: v for k, v in data.items() if k != key}, text)
 
 
 def set_json_key_in_file(path: Path, key: str, value: Any) -> bool:

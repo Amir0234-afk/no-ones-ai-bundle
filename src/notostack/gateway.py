@@ -22,7 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from notostack.adapters import local_opener
-from notostack.catalog import Model
+from notostack.catalog import CLAUDE_TIERS, Model
 from notostack.consent import Ask, Clock, Write, grant_consent
 from notostack.fileio import atomic_write_text
 from notostack.manifest import Manifest, read_manifest, update_manifest
@@ -43,7 +43,6 @@ OLLAMA_BASE = "http://127.0.0.1:11434"
 # ponytail: llama-swap's default address. Make it configurable when a machine needs another port.
 LLAMA_SWAP_BASE = "http://127.0.0.1:8080/v1"
 PROFILES = ("laptop", "pc")
-CLAUDE_TIERS = frozenset({"haiku", "sonnet", "opus"})
 GATEWAY_BINARY = "litellm-gateway"
 HEALTH_PATH = "/health/liveliness"
 SECRET_ENV_PREFIX = "NOTOSTACK_SECRET_"

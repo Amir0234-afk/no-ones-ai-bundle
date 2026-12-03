@@ -14,8 +14,12 @@ SCHEMA_VERSION = 1
 PINNED_VERSION_PATTERN = re.compile(r"[0-9][0-9A-Za-z.+!-]*")
 MANIFEST_INDENT = 2
 MANIFEST_FIELDS = frozenset({"schema_version", "tools"})
-MANIFEST_OPTIONAL_FIELDS = frozenset({"secrets"})
+MANIFEST_OPTIONAL_FIELDS = frozenset({"secrets", "hooks", "blocks"})
 SECRET_FIELDS = frozenset({"name", "backend"})
+HOOK_FIELDS = frozenset({"path", "event", "group", "created"})
+# What notostack created to hold a hook group, outermost first. Uninstall removes only these when empty.
+HOOK_CREATED = ("file", "hooks_key", "event", "none")
+BLOCK_FIELDS = frozenset({"path", "block_id", "created_file"})
 LOCK_SUFFIX = ".lock"
 TOOL_FIELDS = frozenset(
     {"tool", "pinned_version", "license", "consent", "files_touched", "marked_blocks", "json_keys"}
@@ -64,10 +68,31 @@ class SecretEntry:
 
 
 @dataclass(frozen=True)
+class HookEntry:
+    """A hook group notostack added to a Claude Code settings file. Removed by exact match."""
+
+    path: str
+    event: str
+    group: dict[str, Any]
+    created: str  # one of HOOK_CREATED
+
+
+@dataclass(frozen=True)
+class OwnedBlock:
+    """A marked block notostack itself owns (not a tool's), such as the CLAUDE.md routing advice."""
+
+    path: str
+    block_id: str
+    created_file: bool
+
+
+@dataclass(frozen=True)
 class Manifest:
     schema_version: int
     tools: tuple[ToolEntry, ...]
     secrets: tuple[SecretEntry, ...] = ()
+    hooks: tuple[HookEntry, ...] = ()
+    blocks: tuple[OwnedBlock, ...] = ()
 
 
 def empty_manifest() -> Manifest:
@@ -181,6 +206,30 @@ def _parse_secret(value: Any) -> SecretEntry:
     return SecretEntry(name=_text(data["name"], "secrets[].name"), backend=_text(data["backend"], "secrets[].backend"))
 
 
+def _parse_hook(value: Any) -> HookEntry:
+    data = _mapping(value, "hooks[]")
+    _check_fields(data, HOOK_FIELDS, "hooks[]")
+    if data["created"] not in HOOK_CREATED:
+        raise ManifestError(f"hooks[].created must be one of {list(HOOK_CREATED)}")
+    return HookEntry(
+        path=_text(data["path"], "hooks[].path"),
+        event=_text(data["event"], "hooks[].event"),
+        group=_mapping(data["group"], "hooks[].group"),
+        created=data["created"],
+    )
+
+
+def _parse_block(value: Any) -> OwnedBlock:
+    data = _mapping(value, "blocks[]")
+    _check_fields(data, BLOCK_FIELDS, "blocks[]")
+    block_id = _text(data["block_id"], "blocks[].block_id")
+    if not is_valid_block_id(block_id):
+        raise ManifestError(f"invalid block_id {block_id!r}")
+    if not isinstance(data["created_file"], bool):
+        raise ManifestError("blocks[].created_file must be a boolean")
+    return OwnedBlock(path=_text(data["path"], "blocks[].path"), block_id=block_id, created_file=data["created_file"])
+
+
 def manifest_from_dict(data: Any) -> Manifest:
     top = _mapping(data, "manifest")
     _check_fields(top, MANIFEST_FIELDS, "manifest", MANIFEST_OPTIONAL_FIELDS)
@@ -193,7 +242,13 @@ def manifest_from_dict(data: Any) -> Manifest:
     secrets = _list_of(top.get("secrets", []), "secrets", _parse_secret)
     if len({entry.name for entry in secrets}) != len(secrets):
         raise ManifestError("secrets contains duplicate names")
-    return Manifest(schema_version=schema_version, tools=tools, secrets=secrets)
+    hooks = _list_of(top.get("hooks", []), "hooks", _parse_hook)
+    if len({(entry.path, entry.event) for entry in hooks}) != len(hooks):
+        raise ManifestError("hooks contains two groups for one file and event")
+    blocks = _list_of(top.get("blocks", []), "blocks", _parse_block)
+    if len({(entry.path, entry.block_id) for entry in blocks}) != len(blocks):
+        raise ManifestError("blocks contains duplicates")
+    return Manifest(schema_version=schema_version, tools=tools, secrets=secrets, hooks=hooks, blocks=blocks)
 
 
 def manifest_to_dict(manifest: Manifest) -> dict[str, Any]:
@@ -204,6 +259,14 @@ def manifest_to_dict(manifest: Manifest) -> dict[str, Any]:
     if manifest.secrets:
         # Written only when present, so manifests without secrets keep the v0.1 shape.
         data["secrets"] = [{"name": entry.name, "backend": entry.backend} for entry in manifest.secrets]
+    if manifest.hooks:
+        data["hooks"] = [
+            {"path": e.path, "event": e.event, "group": e.group, "created": e.created} for e in manifest.hooks
+        ]
+    if manifest.blocks:
+        data["blocks"] = [
+            {"path": b.path, "block_id": b.block_id, "created_file": b.created_file} for b in manifest.blocks
+        ]
     return data
 
 

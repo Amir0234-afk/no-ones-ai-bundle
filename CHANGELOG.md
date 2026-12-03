@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.5.0 - unreleased
+
+Phase 1 item 4: hooks and the CLAUDE.md fallback.
+
+Added:
+
+- A Claude Code `PreToolUse` hook for subagent calls (`Agent`, and its older name `Task`). It routes the subagent's task with the deterministic router, among the Claude tiers. If the call has no model, it sets the routed tier. If the call asks for a higher tier, it lowers it to the routed tier. It never raises a model. Every change is visible: the hook returns `updatedInput` together with `additionalContext`, which names the new model and the reason.
+- `notostack.claude_hooks`: `install` and `uninstall` library functions (the CLI wiring is item 10). `install` adds one hook group to `~/.claude/settings.json` and a routing-advice block to `~/.claude/CLAUDE.md`. `uninstall` removes exactly what was added.
+- The hook runs as `python -m notostack.hook_handler --home <home>` (exec form, 10 s timeout).
+- `rules.json` is now `{"rules": [...], "subagents": {...}}`. The `subagents` table maps a subagent type to a task type, with `"*"` for any other. A bare list (the old format) still loads, and then uses the shipped table.
+- Manifest: optional top-level `hooks` list (`path`, `event`, the exact `group`, and `created`: what notostack created to hold it) and `blocks` list (`path`, `block_id`, `created_file`).
+
+Changed:
+
+- `jsonkey._parse` and `jsonkey._serialize` are now the public `parse_object` and `serialize_like`.
+- `CLAUDE_TIERS` moved from `gateway` to `catalog`.
+
+Safety:
+
+- The hook fails open. Any error of its own exits 0 with no output. It never exits 2 (Claude Code's block code) and never returns a permission decision, so permission prompts are unchanged.
+- Uninstall removes only hook groups equal to the recorded one. It deletes the event array, the `hooks` key or the file only if notostack created it and it is empty.
+
 ## v0.4.0 - unreleased
 
 Phase 1 item 3: LiteLLM gateway.

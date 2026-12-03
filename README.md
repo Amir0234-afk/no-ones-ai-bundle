@@ -37,10 +37,10 @@ Tiers, in order: `local`, `free`, `haiku`, `sonnet`, `opus`. Task types: `trivia
 
 Exit codes: `0` success, `1` runtime error (bad catalog or rules file, lock timeout, unreadable file, no matching rule), `2` usage error (argparse: unknown task type, bad or negative size, missing arguments; `ledger record` with a model id not in the catalog, which writes nothing), `3` no route (every tier from the minimum up is exhausted or has no fitting model).
 
-Data files, both JSON lists:
+Data files:
 
 - `models.json` entries: `{id, tier, provider, context_tokens?, limits?: {requests_per_window?, tokens_per_window?, window_seconds?}}`. The shipped file has only the `haiku`, `sonnet` and `opus` aliases. Put `local` and `free` models in `<home>/models.json`.
-- `rules.json` entries: `{id, task_type, max_size_tokens?, min_tier}`. Order matters and the first match wins. A size equal to `max_size_tokens` matches.
+- `rules.json` is `{"rules": [...], "subagents": {...}}`. Rule entries: `{id, task_type, max_size_tokens?, min_tier}`. Order matters and the first match wins. A size equal to `max_size_tokens` matches. `subagents` maps a Claude Code subagent type to a task type, with `"*"` for any other (see Claude Code hook). A bare list of rules, the format before v0.5.0, still works and uses the shipped `subagents` table.
 - A file at `<home>/models.json` or `<home>/rules.json` replaces the shipped file whole, with no merging. An override of `models.json` therefore needs the Claude aliases too if you want them. `<home>` is `$NOTOSTACK_HOME` or `~/.notostack`.
 
 Ranking within a tier: models with no budget left are excluded. Among the rest, a model with no limits and no header data ranks first. Next come models with a computable remaining fraction (remaining divided by the catalog limit, the lower of requests and tokens), ranked by that fraction. Then models with only header-reported tokens, ranked by raw tokens, and last models with only header-reported requests, ranked by raw requests.
@@ -95,6 +95,15 @@ notostack stores each secret under service `notostack` in the native OS keychain
 
 Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` records each name and the backend holding it, never the value. `secret delete` refuses when the secret lives in a backend that is not available in this session. Deleting the last file-backed secret removes `secrets.cfg`.
 
+## Claude Code hook and CLAUDE.md advice
+
+`notostack.claude_hooks.install` adds these to Claude Code's user settings (`~/.claude`). `notostack install` will call it once item 10 wires it up.
+
+- One `PreToolUse` hook group in `settings.json`, matching the `Agent` tool (and its older name `Task`). When Claude starts a subagent, the hook maps its `subagent_type` to a task type with the `subagents` table in `rules.json`, estimates the size from the prompt (4 characters per token), and routes it among the Claude tiers. If the call names no model, the hook sets the routed tier. If it names a higher tier, the hook lowers it. A lower or equal tier, or a model outside haiku, sonnet and opus, is left alone. Each change comes with a note to Claude naming the new model and the reason.
+- A marked block in `CLAUDE.md` with routing advice generated from `rules.json`. The markers are HTML comments, which Claude Code strips before reading the file.
+
+The hook fails open: if notostack itself fails, the call goes ahead unchanged. It never blocks a call and never changes permission prompts. There is no switch to turn it off; uninstalling removes it. `uninstall` removes only the group notostack added, even after Claude Code has reordered `settings.json`, and deletes a key or file only if notostack created it.
+
 ## Gateway (LiteLLM)
 
 ```
@@ -135,7 +144,15 @@ uv run python -m unittest discover -s tests
 - Python for notostack is not pinned by the installer. If no Python 3.10 or newer is found, uv may download a managed one.
 - The uv installer is pinned by SHA-256: `install.sh` `f2217f2fe451df47895a580143e2707b59c995186b47dfaa2e92b1aedf0dc764`, `install.ps1` `3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183`.
 - CI runs a real install, reinstall and uninstall round trip with `install.sh` on Linux and macOS and with `install.ps1` on Windows PowerShell 5.1 and pwsh. Other shells and OS versions are not tested.
-- Phase 1 hooks must live inside Claude Code's own `hooks` key. The owned `_notostack` key does not cover them. Phase 1 needs a separate mechanism, which is not designed yet.
+- The routing hook lives inside Claude Code's own `hooks` key, which the owned `_notostack` key cannot cover. The manifest records the exact group added. Install then uninstall is byte-identical for a canonical `json.dumps` file that nothing else rewrote in between. After Claude Code rewrites the file (it reorders keys), uninstall still removes exactly notostack's group, but the bytes differ.
+- The hook is turned off by `disableAllHooks`, `--bare` and the managed `allowManagedHooksOnly`. The CLAUDE.md advice still applies then.
+- The hook sets a model on subagent calls that name none. That model can be higher than the session's own model, which the subagent would otherwise inherit.
+- The hook returns `updatedInput` without a permission decision. Claude Code's docs say auto mode can deny a call changed this way. Auto mode was not tested with the hook.
+- The no-model rule and auto mode are to be revisited when the ledger has real data.
+- The `subagents` table and the 4-characters-per-token size estimate are untuned defaults.
+- The hook command records the absolute path of the Python that ran the install. If notostack moves, install again. A hook that fails to launch never exits 2 (Claude Code's block code): a missing module exits 1, and a missing Python has no exit status at all (tested). Claude Code's docs say such failures do not block unless the hook sets `onFailure: "block"`, which notostack never does. A launch failure inside a live Claude Code session was not tested.
+- Only `~/.claude` is used. A Claude Code config directory set elsewhere is not detected.
+- The hook was proven live once on Linux with Claude Code 2.1.335. macOS and Windows are tested with unit tests only.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
 - Consent accepted by `notostack consent` is not persisted yet. The gateway install records consent in its manifest entry. The other tools will do the same when `notostack install` is wired up.

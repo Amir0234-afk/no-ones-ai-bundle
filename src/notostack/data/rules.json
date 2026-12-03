@@ -1,17 +1,27 @@
-[
-  {"id": "trivial", "task_type": "trivial", "min_tier": "local"},
-  {"id": "explain-small", "task_type": "explain", "max_size_tokens": 8000, "min_tier": "local"},
-  {"id": "explain-large", "task_type": "explain", "min_tier": "free"},
-  {"id": "edit-small", "task_type": "edit", "max_size_tokens": 4000, "min_tier": "local"},
-  {"id": "edit-medium", "task_type": "edit", "max_size_tokens": 32000, "min_tier": "free"},
-  {"id": "edit-large", "task_type": "edit", "min_tier": "haiku"},
-  {"id": "debug-small", "task_type": "debug", "max_size_tokens": 8000, "min_tier": "free"},
-  {"id": "debug-medium", "task_type": "debug", "max_size_tokens": 64000, "min_tier": "haiku"},
-  {"id": "debug-large", "task_type": "debug", "min_tier": "sonnet"},
-  {"id": "review-small", "task_type": "review", "max_size_tokens": 32000, "min_tier": "free"},
-  {"id": "review-large", "task_type": "review", "min_tier": "haiku"},
-  {"id": "refactor-small", "task_type": "refactor", "max_size_tokens": 16000, "min_tier": "haiku"},
-  {"id": "refactor-large", "task_type": "refactor", "min_tier": "sonnet"},
-  {"id": "design-small", "task_type": "design", "max_size_tokens": 64000, "min_tier": "sonnet"},
-  {"id": "design-large", "task_type": "design", "min_tier": "opus"}
-]
+{
+  "rules": [
+    {"id": "trivial", "task_type": "trivial", "min_tier": "local"},
+    {"id": "explain-small", "task_type": "explain", "max_size_tokens": 8000, "min_tier": "local"},
+    {"id": "explain-large", "task_type": "explain", "min_tier": "free"},
+    {"id": "edit-small", "task_type": "edit", "max_size_tokens": 4000, "min_tier": "local"},
+    {"id": "edit-medium", "task_type": "edit", "max_size_tokens": 32000, "min_tier": "free"},
+    {"id": "edit-large", "task_type": "edit", "min_tier": "haiku"},
+    {"id": "debug-small", "task_type": "debug", "max_size_tokens": 8000, "min_tier": "free"},
+    {"id": "debug-medium", "task_type": "debug", "max_size_tokens": 64000, "min_tier": "haiku"},
+    {"id": "debug-large", "task_type": "debug", "min_tier": "sonnet"},
+    {"id": "review-small", "task_type": "review", "max_size_tokens": 32000, "min_tier": "free"},
+    {"id": "review-large", "task_type": "review", "min_tier": "haiku"},
+    {"id": "refactor-small", "task_type": "refactor", "max_size_tokens": 16000, "min_tier": "haiku"},
+    {"id": "refactor-large", "task_type": "refactor", "min_tier": "sonnet"},
+    {"id": "design-small", "task_type": "design", "max_size_tokens": 64000, "min_tier": "sonnet"},
+    {"id": "design-large", "task_type": "design", "min_tier": "opus"}
+  ],
+  "subagents": {
+    "Explore": "explain",
+    "Plan": "design",
+    "claude-code-guide": "explain",
+    "statusline-setup": "trivial",
+    "general-purpose": "edit",
+    "*": "edit"
+  }
+}

@@ -4,7 +4,7 @@
 
 | Module | Role |
 |---|---|
-| `catalog.py` | Loads and validates `models.json` and `rules.json` (shipped or override). Defines tiers, task types, `Model`, `Rule`, `CatalogError`. |
+| `catalog.py` | Loads and validates `models.json` and `rules.json` (shipped or override), including the `subagents` table (`load_subagents`). Defines tiers, `CLAUDE_TIERS`, task types, `Model`, `Rule`, `CatalogError`. |
 | `fileio.py` | `file_lock` (OS lock on a sidecar file), `atomic_write_text`, `replace_with_retry`, `LockTimeout`. |
 | `ledger.py` | Ledger types, `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure: no I/O. |
@@ -15,6 +15,8 @@
 | `secrets_cli.py` | The `secret set`, `secret delete` and `secret list` commands. |
 | `gateway.py` | LiteLLM gateway. `install`/`uninstall` (consent, `<home>/gateway/venv` from a shipped hash lock, `.pth` refusal, binary removal, manifest entry), `render_config` (catalog plus manifest secrets, per profile), `start`/`stop`/`status` (127.0.0.1, scrubbed env, fresh master key, own process group). |
 | `gateway_cli.py` | The `gateway start`, `gateway stop` and `gateway status` commands. |
+| `hook_handler.py` | Claude Code `PreToolUse` hook, run as `python -m notostack.hook_handler --home <home>`. `HANDLERS` maps tool name to handler, and the installed matcher is built from its keys. `route_subagent` sets or lowers an `Agent` call's model to the routed Claude tier. Fails open. |
+| `claude_hooks.py` | `install`/`uninstall` of the hook group in `~/.claude/settings.json` (exact-match removal, containers removed only if created) and the routing-advice block in `~/.claude/CLAUDE.md` (`render_advice`, generated from `rules.json`). |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
 Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
@@ -49,6 +51,12 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 4. `start` polls `/health/liveliness` until it answers, the process exits (log tail reported, run files removed), or 120 s pass (stopped).
 
 `gateway stop` sends SIGTERM to the process group, then SIGKILL after 10 s, and removes `proxy.pid` and `master.key`. It signals only a pid that leads its own group and runs from our venv.
+
+Subagent hook (`PreToolUse` on `Agent`):
+
+1. Claude Code runs the hook with the event JSON on stdin. `respond` picks the handler for `tool_name`.
+2. `route_subagent` maps `subagent_type` (default `general-purpose`) to a task type, estimates the size from `prompt`, and calls `router.route` on the Claude models with floor `haiku`. The ledger is read, never written.
+3. If the call has no model, or one above the routed tier, the hook prints `updatedInput` (the whole input with the new `model`) and `additionalContext`. Otherwise it prints nothing. Any exception prints nothing and exits 0.
 
 `ledger record`:
 

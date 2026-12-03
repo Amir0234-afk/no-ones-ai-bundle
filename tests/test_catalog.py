@@ -4,7 +4,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from notostack.catalog import TASK_TYPES, TIERS, CatalogError, load_models, load_rules, parse_models, parse_rules
+from notostack.catalog import (
+    TASK_TYPES,
+    TIERS,
+    CatalogError,
+    load_models,
+    load_rules,
+    load_subagents,
+    parse_models,
+    parse_rules,
+    parse_subagents,
+)
 
 
 class ShippedDataTests(unittest.TestCase):
@@ -115,6 +125,40 @@ class RuleValidationTests(unittest.TestCase):
         rule = {"id": "x", "task_type": "edit", "min_tier": "local"}
         with self.assertRaises(CatalogError):
             parse_rules(json.dumps([rule, rule]), lambda _: None)
+
+
+
+class SubagentTableTests(unittest.TestCase):
+    RULE = {"id": "x", "task_type": "edit", "min_tier": "local"}
+
+    def test_object_form_and_old_list_form(self):
+        text = json.dumps({"rules": [self.RULE], "subagents": {"Explore": "explain", "*": "edit"}})
+        self.assertEqual([r.id for r in parse_rules(text, lambda _: None)], ["x"])
+        self.assertEqual(parse_subagents(text), {"Explore": "explain", "*": "edit"})
+        self.assertIsNone(parse_subagents(json.dumps([self.RULE])))
+
+    def test_old_list_override_uses_the_shipped_table(self):
+        with tempfile.TemporaryDirectory() as home:
+            shipped = load_subagents(Path(home))
+            self.assertEqual(shipped["*"], "edit")
+            Path(home, "rules.json").write_text(json.dumps([self.RULE]), encoding="utf-8")
+            self.assertEqual(load_subagents(Path(home)), shipped)
+            Path(home, "rules.json").write_text(
+                json.dumps({"rules": [self.RULE], "subagents": {"*": "design"}}), encoding="utf-8"
+            )
+            self.assertEqual(load_subagents(Path(home)), {"*": "design"})
+
+    def test_rejects_bad_tables(self):
+        for data, message in (
+            ({"rules": [self.RULE]}, "top level"),
+            ({"rules": {}, "subagents": {"*": "edit"}}, "rules must be a list"),
+            ({"rules": [], "subagents": {"Explore": "explain"}}, "'\\*' entry"),
+            ({"rules": [], "subagents": []}, "must be an object"),
+            ({"rules": [], "subagents": {"*": "write"}}, "subagents.\\* must be one of"),
+            ("x", "top level"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(CatalogError, message):
+                parse_subagents(json.dumps(data))
 
 
 if __name__ == "__main__":

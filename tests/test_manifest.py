@@ -7,6 +7,8 @@ from pathlib import Path
 
 from notostack.manifest import (
     Consent,
+    HookEntry,
+    OwnedBlock,
     JsonKey,
     Manifest,
     ManifestError,
@@ -186,6 +188,33 @@ class SecretsFieldTests(unittest.TestCase):
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ManifestError, message):
                 manifest_from_dict({**VALID_DATA, "secrets": secrets})
+
+
+class HooksAndBlocksFieldTests(unittest.TestCase):
+    HOOK = {"path": "/c/settings.json", "event": "PreToolUse", "group": {"matcher": "Agent", "hooks": []},
+            "created": "event"}
+    BLOCK = {"path": "/c/CLAUDE.md", "block_id": "routing", "created_file": False}
+
+    def test_round_trip_and_absent_when_empty(self):
+        data = {**VALID_DATA, "hooks": [self.HOOK], "blocks": [self.BLOCK]}
+        manifest = manifest_from_dict(data)
+        self.assertEqual(manifest.hooks, (HookEntry("/c/settings.json", "PreToolUse", self.HOOK["group"], "event"),))
+        self.assertEqual(manifest.blocks, (OwnedBlock("/c/CLAUDE.md", "routing", False),))
+        self.assertEqual(manifest_to_dict(manifest), data)
+        self.assertEqual(set(manifest_to_dict(manifest_from_dict(VALID_DATA))), {"schema_version", "tools"})
+
+    def test_rejects_bad_entries(self):
+        for field, value, message in (
+            ("hooks", [self.HOOK, self.HOOK], "two groups"),
+            ("hooks", [{**self.HOOK, "created": "maybe"}], "created must be one of"),
+            ("hooks", [{**self.HOOK, "group": []}], "group must be an object"),
+            ("hooks", [{**self.HOOK, "extra": 1}], "unknown fields"),
+            ("blocks", [self.BLOCK, self.BLOCK], "duplicates"),
+            ("blocks", [{**self.BLOCK, "block_id": "a b"}], "invalid block_id"),
+            ("blocks", [{**self.BLOCK, "created_file": "no"}], "must be a boolean"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ManifestError, message):
+                manifest_from_dict({**VALID_DATA, field: value})
 
 
 class ManifestDiskTests(unittest.TestCase):

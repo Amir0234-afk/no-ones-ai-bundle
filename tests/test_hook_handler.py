@@ -1,0 +1,117 @@
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from notostack import hook_handler
+from notostack.hook_handler import main, matcher, respond, run_hook
+
+NOW = 1_800_000_000.0
+
+
+def event(tool_input, tool_name="Agent", hook_event_name="PreToolUse"):
+    return {"hook_event_name": hook_event_name, "tool_name": tool_name, "tool_input": tool_input,
+            "session_id": "s", "cwd": "/tmp", "tool_use_id": "t"}
+
+
+class RespondTests(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.home = Path(self._dir.name)
+
+    def tearDown(self):
+        self._dir.cleanup()
+
+    def model_after(self, **tool_input):
+        output = respond(event({"prompt": "find the config loader", "description": "d", **tool_input}), self.home, NOW)
+        return None if output is None else output["hookSpecificOutput"]["updatedInput"]["model"]
+
+    def test_missing_model_is_set_to_the_routed_tier(self):
+        self.assertEqual(self.model_after(subagent_type="Explore"), "haiku")
+        self.assertEqual(self.model_after(), "haiku")  # general-purpose
+        self.assertEqual(self.model_after(subagent_type="Plan"), "sonnet")  # design-small
+        self.assertEqual(self.model_after(subagent_type="Plan", prompt="x" * 4 * 64_001), "opus")  # design-large
+
+    def test_never_raises_only_lowers(self):
+        self.assertEqual(self.model_after(subagent_type="Explore", model="opus"), "haiku")
+        self.assertEqual(self.model_after(subagent_type="Explore", model="sonnet"), "haiku")
+        self.assertIsNone(self.model_after(subagent_type="Plan", model="haiku"))  # asked lower than routed
+        self.assertIsNone(self.model_after(subagent_type="Plan", model="sonnet"))  # equal
+        self.assertIsNone(self.model_after(subagent_type="Explore", model="fable"))  # outside the ladder
+
+    def test_output_keeps_other_fields_and_explains_the_change(self):
+        tool_input = {"prompt": "p", "description": "d", "subagent_type": "my-reviewer", "model": "opus"}
+        output = respond(event(tool_input, tool_name="Task"), self.home, NOW)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "PreToolUse")
+        self.assertEqual(output["updatedInput"], {**tool_input, "model": "haiku"})
+        self.assertNotIn("permissionDecision", output)
+        self.assertIn("model to haiku (requested: opus)", output["additionalContext"])
+        self.assertIn("Task type edit from subagent type my-reviewer", output["additionalContext"])
+
+    def test_other_tools_and_events_are_untouched(self):
+        for payload in (event({"command": "ls"}, tool_name="Bash"), event({}, hook_event_name="PostToolUse"),
+                        event("not a dict"), [], {"tool_name": "Agent"}):
+            with self.subTest(payload=payload):
+                self.assertIsNone(respond(payload, self.home, NOW))
+
+    def test_subagent_table_comes_from_rules_json(self):
+        rules = json.loads((Path(hook_handler.__file__).parent / "data" / "rules.json").read_text())
+        rules["subagents"]["Explore"] = "design"
+        (self.home / "rules.json").write_text(json.dumps(rules))
+        self.assertEqual(self.model_after(subagent_type="Explore"), "sonnet")
+
+
+class RunHookTests(unittest.TestCase):
+    def run_hook(self, text, home):
+        out = io.StringIO()
+        code = run_hook(lambda: text, out.write, home, NOW)
+        return code, out.getvalue()
+
+    def test_fails_open_with_no_output(self):
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, "models.json").write_text(json.dumps([{"id": "q", "tier": "local", "provider": "ollama"}]))
+            no_claude_models = json.dumps(event({"prompt": "p"}))
+            for text in ("not json", no_claude_models, json.dumps(event({"prompt": 5}))):
+                with self.subTest(text=text):
+                    self.assertEqual(self.run_hook(text, Path(home)), (0, ""))
+            Path(home, "rules.json").write_text("{broken")
+            self.assertEqual(self.run_hook(json.dumps(event({})), Path(home)), (0, ""))
+
+    def test_writes_one_json_object(self):
+        with tempfile.TemporaryDirectory() as home:
+            code, out = self.run_hook(json.dumps(event({"prompt": "p"})), Path(home))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+
+    def test_matcher_is_built_from_the_handler_table(self):
+        self.assertEqual(matcher(), "Agent|Task")
+        with mock.patch.dict(hook_handler.HANDLERS, {"Bash": lambda *a: None}):
+            self.assertEqual(matcher(), "Agent|Task|Bash")
+
+
+class EntryPointTests(unittest.TestCase):
+    def test_module_entry_point(self):
+        with tempfile.TemporaryDirectory() as home:
+            args = [sys.executable, "-m", "notostack.hook_handler", "--home", home]
+            done = subprocess.run(args, input=json.dumps(event({"prompt": "p"})).encode(), capture_output=True)
+            self.assertEqual((done.returncode, done.stderr), (0, b""))
+            self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+            broken = subprocess.run(args, input=b"\xff\xfe garbage", capture_output=True)
+            self.assertEqual((broken.returncode, broken.stdout, broken.stderr), (0, b"", b""))
+
+    def test_main_home_argument(self):
+        with mock.patch.object(hook_handler, "run_hook", return_value=0) as run:
+            self.assertEqual(main(["--home", "/h"]), 0)
+            self.assertEqual(run.call_args.args[2], Path("/h"))
+            main(["--home"])  # no value: the default home
+            self.assertEqual(run.call_args.args[2], hook_handler.notostack_home())
+        with mock.patch.object(hook_handler, "_home", side_effect=RuntimeError):
+            self.assertEqual(main([]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

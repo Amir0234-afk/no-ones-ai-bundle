@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-03, v0.2.0 (Phase 1 item 1) on local branch `phase1`, not yet committed. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-03, v0.3.0 (Phase 1 item 2) on local branch `phase1`, not yet committed. v0.2.0 committed locally as b0b2490 (not pushed, not tagged). Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -42,13 +42,14 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 |---|---|
 | Phase 0: Foundation | Released as v0.1.0. Green on CI across Linux, Windows, macOS. |
 | Phase 1 step 1: router, ledger, `route` and `ledger` CLI | Released as v0.1.0. |
-| Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, built on local branch `phase1`, awaiting owner "commit". Verified on Linux. Windows and macOS not run yet (CI runs only after a push). |
+| Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, committed locally on `phase1` (b0b2490). Not pushed. Verified on Linux. Wheel checked 2026-12-03: `providers.json`, `models.json`, `rules.json`, `tools.json` present. Windows and macOS not run yet (CI runs only after a push). |
+| Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, built on `phase1`, awaiting owner "commit". Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). Native keychains on Windows, macOS and Linux not exercised. |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | Keyring, LiteLLM gateway, hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
+| Phase 1 remaining | LiteLLM gateway, hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
 | Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 277, run 2026-12-03 (`OK (skipped=4)` on Linux). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
+Test count: 300, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus the real `keyrings.cryptfile` test, which runs only with the `secrets` extra and passed when run with it). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -63,7 +64,7 @@ Test count: 277, run 2026-12-03 (`OK (skipped=4)` on Linux). The v0.1.0 CI figur
 | Local inference (V1) | Ollama (laptop, 11434), llama-swap (PC) | Both machines in use. |
 | Compression (V1) | RTK for Bash output | One tool first. Licence (BUSL-1.1) needs review before its phase. |
 | Code graph (V1) | code-review-graph (MIT) | One tool first. |
-| Secrets | Python `keyring`, encrypted-file fallback on headless Linux | Native keychain where it exists. Verify maintenance status at start of Phase 1. |
+| Secrets | `keyring==25.7.0` (MIT), fallback `keyrings.cryptfile==1.3.9` (MIT) at `<home>/secrets.cfg`. Optional extra `notostack[secrets]`, 19 exact pins. Verified 2026-12-03 (DECISIONS v to x). Extras pins use releases at least 14 days old unless a published security fix requires newer (DECISIONS ae). | Native keychain where it exists. Never a plaintext backend. |
 | Claude tier routing | `claude -p --model <tier> --output-format json`, after the graph layer | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`. |
 | Enforcement | Hooks (`PreToolUse`), CLAUDE.md marked block as fallback | Hooks are stronger. CLAUDE.md covers gaps. Hooks live inside Claude Code's own `hooks` key, so the owned-key scheme does not cover them; design is deferred. |
 | Shared rules | Generated copies in V1, symlink after V1 | Simpler first. |
@@ -78,6 +79,7 @@ Test count: 277, run 2026-12-03 (`OK (skipped=4)` on Linux). The v0.1.0 CI figur
 | `notostack route --task-type T --size N [--json]` | Deterministic router. Never routes below the matching rule's minimum tier. Walks tiers upward from the minimum. Read-only. |
 | `notostack ledger show [--json]` | Prints the ledger. Read-only. |
 | `notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]` | Manual ledger write. |
+| `notostack secret set NAME`, `secret delete NAME`, `secret list [--json]` | Secrets in the OS keychain or the encrypted file. Values never printed. Needs `notostack[secrets]` for set and delete. Exit 1 on backend, passphrase or missing-extra errors, 2 on a bad name or empty value. |
 | `notostack run --task-type T [--size N] [--json] PROMPT` | Routes, calls the model through its provider adapter, records the call in the ledger (through `ledger.record`, the only write path), escalates one tier on failure, at most 3 attempts. `-` reads the prompt from stdin. |
 | `doctor`, `consent`, `version` | Phase 0. `install` and `uninstall` are stubs. |
 
@@ -126,7 +128,7 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 |---|---|
 | 0 | success |
 | 1 | runtime error: bad catalog, rules or providers file (including a path that exists but is not a readable file), lock timeout, unreadable file, no matching rule; `run`: every attempt failed, or nothing above the failed tier routes |
-| 2 | usage error: argparse errors (unknown task type, bad or negative size, missing arguments), unknown model id in `ledger record`, empty prompt in `run` |
+| 2 | usage error: argparse errors (unknown task type, bad or negative size, missing arguments, bad secret name), unknown model id in `ledger record`, empty prompt in `run`, empty value in `secret set` |
 | 3 | no route: every tier from the minimum up is exhausted or has no fitting model (`run`: at the first attempt) |
 
 The CLI rejects unknown task type and negative size at argument parsing (exit 2). Library callers get `RouteError`.
@@ -141,13 +143,15 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure, no I/O. |
 | `adapters.py` | `Completion`, `AdapterError`, `openai_compatible`, `load_providers`, `build_adapters`, `is_loopback_url`. |
 | `runner.py` | `run_task`, `RunResult`, `Attempt`, `TaskFailed`, `estimate_tokens`. |
+| `secretstore.py` | `open_store`, `select_backend`, `open_file_backend`, `set_secret`, `get_secret`, `delete_secret`, `list_secrets`, `default_passphrase`, `SecretsError`. |
+| `secrets_cli.py` | `secret` commands. |
 | `routing_cli.py` | `route`, `ledger` and `run` commands and their exit handling. |
-| `cli.py` | Entry point. `Context` carries home, clock and the adapter factory so tests can inject them. |
+| `cli.py` | Entry point. `Context` carries home, clock, the adapter factory, the secret-store factory and the secret reader so tests can inject them. |
 | Phase 0 | `doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`. |
 
 ### 5.8 Files under `$NOTOSTACK_HOME`
 
-`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`.
+`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`, `manifest.json.lock`, `secrets.cfg` (only without a native keychain).
 
 ## 6. Phase 0 machinery (locked)
 
@@ -156,7 +160,7 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | Config ownership | Marked blocks plus a manifest of every change. User content stays intact. |
 | JSON config | One owned top-level key `_notostack` (confirmed in `jsonkey.py`). `ensure_ascii=False`, trailing newline and indent preserved. |
 | Text files | CLAUDE.md and env files use marker blocks. |
-| Manifest | `<home>/manifest.json`, `schema_version: 1`, one entry per tool and version (pinned version, licence, consent, files touched, marked blocks, JSON keys). |
+| Manifest | `<home>/manifest.json`, `schema_version: 1`, one entry per tool and version (pinned version, licence, consent, files touched, marked blocks, JSON keys). Optional top-level `secrets` list (`name`, `backend`), written only when non-empty (v0.3.0). |
 | Consent | Explicit `yes` or `y` only, default no. A decline records nothing and exits 1. Non-TTY without the flag declines. No blanket `--yes`. Library takes an accepted-set. |
 | Tool registry | `src/notostack/data/tools.json`, empty in Phase 0. Tools added in Phase 1 with verified pins and licence review. |
 | Doctor | Read-only. uv missing or PATH misses are WARN. Python below 3.10 is FAIL. Node checked only if a registered tool needs it. |
@@ -167,10 +171,9 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### Phase 1: Core token stack (v1.0)
 
-Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0).
+Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0).
 
 Not done, in order:
-2. Keyring-backed secrets (encrypted-file fallback through `keyrings.cryptfile`, owner decision 2026-12-03).
 3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
 4. Hooks and the CLAUDE.md fallback.
 5. Generated shared rules file.
@@ -201,7 +204,7 @@ Closed items (O1 to O4, O6, O7, O11) are recorded in DECISIONS.md and section 10
 
 ## 9. Known conflicts in the source docs
 
-None known. Rechecked 2026-12-03 after the v0.2.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on `run`, versioning and item order). Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
+None known. Rechecked 2026-12-03 after the v0.3.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on `run`, secrets, versioning and item order). Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
 
 ## 10. Audit status (2026-12-03)
 
@@ -228,8 +231,8 @@ Public scrub (O6), 2026-12-03:
 
 - Use `uv run` for everything. Bare `python3` cannot import the package.
 - Test command: `uv run python -m unittest discover -s tests`.
-- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.2.0: 98% overall, `adapters.py` and `runner.py` 100%, lowest `fileio.py` at 84%.
-- Do not add dependencies. Pin exact versions. Exception: `keyring` and `keyrings.cryptfile` as a pinned optional extra (item 2), never imported by the core at import time.
+- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.3.0: 98% overall, `adapters.py`, `runner.py`, `secretstore.py`, `secrets_cli.py` 100%, lowest `fileio.py` at 84%.
+- Do not add dependencies. Pin exact versions. Extras pins: releases at least 14 days old unless a published security fix requires newer (owner, 2026-12-03). Exception: `keyring` and `keyrings.cryptfile` as a pinned optional extra (item 2), never imported by the core at import time.
 - Phase 1 sequencing (owner, 2026-12-03): work on local branch `phase1`. Finish one item (tests, docs, version bump), report, and wait for the owner's "commit" before starting the next.
 - Do not touch `.github/`, ROADMAP.md or DECISIONS.md unless asked.
 - Never put local paths, secrets or confidential project names in committed files.
@@ -244,8 +247,7 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (item 1 built as v0.2.0, awaiting commit):
-2. Keyring-backed secrets. Verify `keyring` and `keyrings.cryptfile` maintenance and licence first.
+Phase 1 order, from section 7 (item 1 committed as v0.2.0; item 2 built as v0.3.0, awaiting commit):
 3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
 4. Hooks and the CLAUDE.md fallback. Needs O10 first.
 5. Generated shared rules file.

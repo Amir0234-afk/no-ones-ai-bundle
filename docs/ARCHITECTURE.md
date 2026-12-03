@@ -11,9 +11,11 @@
 | `adapters.py` | Provider adapters. An adapter is a callable `(model_id, prompt) -> Completion`. It raises `AdapterError`, which carries the response headers when the provider answered and `None` when nothing answered. `openai_compatible(base_url)` serves Ollama and, later, the LiteLLM gateway. `load_providers` reads `providers.json` and accepts localhost URLs only. |
 | `runner.py` | `run_task`: route, call the adapter, record in the ledger, escalate with `next_tier` on failure, at most `DEFAULT_MAX_ATTEMPTS` (3) calls. `TaskFailed`, `RunResult`, `Attempt`. |
 | `routing_cli.py` | The `route`, `ledger` and `run` argparse commands and their exit-code handling. |
+| `secretstore.py` | Secrets. `select_backend` picks the highest-priority native `keyring.backends.*` backend (never fail, null, chainer or plaintext), else `open_file_backend` (`keyrings.cryptfile` at `<home>/secrets.cfg`). `set_secret`, `get_secret`, `delete_secret`, `list_secrets`. Imports `keyring` only inside functions. |
+| `secrets_cli.py` | The `secret set`, `secret delete` and `secret list` commands. |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
-Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0.
+Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
 
 ## Data flow
 
@@ -30,6 +32,12 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 2. `runner.run_task` loads the catalog and rules, then for each attempt: loads the ledger, calls `router.route` with the current tier floor, and looks up the adapter for the model's provider (`Context.adapters`, by default `adapters.build_adapters`).
 3. On success it calls `ledger.record` with 1 request, the reported tokens and the response headers, and returns.
 4. On `AdapterError` it records 1 request and the headers only if the provider answered, then sets the floor to `next_tier(tier)` and routes again. It stops after 3 attempts, after a failure at the top tier, or when nothing above the floor routes (`TaskFailed`, exit 1). `NoRoute` on the first attempt exits 3.
+
+`secret set NAME`:
+
+1. The value is read without echo from a terminal, or from stdin. An empty value exits 2 before any backend is opened.
+2. `Context.secret_store` opens a store: a native keyring backend, or the encrypted file (passphrase from `NOTOSTACK_SECRETS_PASSPHRASE` or a prompt).
+3. `set_secret` writes the value to the backend, then adds `{name, backend}` to the manifest under its lock.
 
 `ledger record`:
 
@@ -48,7 +56,9 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 | `ledger.json.lock` | Lock file, left in place after use. |
 | `ledger.json.bad-<timestamp>` | Copy of a corrupt ledger. |
 | `providers.json` | Optional. Replaces the shipped provider list whole. Localhost URLs only. |
-| `manifest.json` | Phase 0 manifest. |
+| `manifest.json` | Manifest. Written by `secret set` and `secret delete`. |
+| `manifest.json.lock` | Manifest lock file, left in place. |
+| `secrets.cfg` | Encrypted secrets file, only when no native keychain is available. Removed with its last secret. |
 
 ## Exit codes
 

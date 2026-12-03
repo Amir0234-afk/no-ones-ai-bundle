@@ -1,4 +1,5 @@
 import argparse
+import getpass
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -16,6 +17,9 @@ from notostack.registry import ToolSpec, find_tool, load_bundled_registry
 from notostack.routing_cli import add_parsers as add_routing_parsers
 from notostack.routing_cli import run as run_routing
 from notostack.routing_cli import run_task_command
+from notostack.secrets_cli import add_parsers as add_secret_parsers
+from notostack.secrets_cli import run as run_secrets
+from notostack.secretstore import SecretStore, default_passphrase, open_store
 
 STUB_COMMANDS = ("install", "uninstall")
 NOT_IMPLEMENTED_EXIT_CODE = 2
@@ -32,6 +36,8 @@ class Context:
     home: Callable[[], Path] = notostack_home
     epoch: Callable[[], float] = time.time
     adapters: Callable[[Path], Mapping[str, Adapter]] = build_adapters
+    secret_store: Callable[[Path], SecretStore] = lambda home: open_store(home, default_passphrase())
+    read_secret: Callable[[str], str] = getpass.getpass
 
 
 def default_context() -> Context:
@@ -56,6 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     consent.add_argument("tool")
     consent.add_argument("--accept-license", action="store_true", help="accept without prompting")
     add_routing_parsers(subcommands)
+    add_secret_parsers(subcommands)
     return parser
 
 
@@ -100,6 +107,8 @@ def main(argv: list[str] | None = None, context: Context | None = None) -> int:
         return _run_consent(args, active)
     if args.command in ("route", "ledger"):
         return run_routing(args, active.home(), active.epoch())
+    if args.command == "secret":
+        return run_secrets(args, active.home(), active.secret_store, active.is_tty, active.read_secret)
     if args.command == "run":
         return run_task_command(args, active.home(), active.epoch, active.adapters)
     print(f"notostack {args.command}: not implemented yet", file=sys.stderr)

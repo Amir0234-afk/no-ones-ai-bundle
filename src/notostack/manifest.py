@@ -1,15 +1,22 @@
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+from notostack.fileio import atomic_write_text, file_lock
 from notostack.markers import is_valid_block_id
+from notostack.paths import MANIFEST_FILENAME
 
 SCHEMA_VERSION = 1
 PINNED_VERSION_PATTERN = re.compile(r"[0-9][0-9A-Za-z.+!-]*")
 MANIFEST_INDENT = 2
 MANIFEST_FIELDS = frozenset({"schema_version", "tools"})
+MANIFEST_OPTIONAL_FIELDS = frozenset({"secrets"})
+SECRET_FIELDS = frozenset({"name", "backend"})
+LOCK_SUFFIX = ".lock"
 TOOL_FIELDS = frozenset(
     {"tool", "pinned_version", "license", "consent", "files_touched", "marked_blocks", "json_keys"}
 )
@@ -49,9 +56,18 @@ class ToolEntry:
 
 
 @dataclass(frozen=True)
+class SecretEntry:
+    """A secret notostack stored: its name and the keyring backend holding it. Never the value."""
+
+    name: str
+    backend: str
+
+
+@dataclass(frozen=True)
 class Manifest:
     schema_version: int
     tools: tuple[ToolEntry, ...]
+    secrets: tuple[SecretEntry, ...] = ()
 
 
 def empty_manifest() -> Manifest:
@@ -64,9 +80,11 @@ def _mapping(value: Any, where: str) -> dict[str, Any]:
     return value
 
 
-def _check_fields(data: dict[str, Any], expected: frozenset[str], where: str) -> None:
+def _check_fields(
+    data: dict[str, Any], expected: frozenset[str], where: str, optional: frozenset[str] = frozenset()
+) -> None:
     missing = expected - data.keys()
-    unknown = data.keys() - expected
+    unknown = data.keys() - expected - optional
     if missing:
         raise ManifestError(f"{where} is missing fields: {sorted(missing)}")
     if unknown:
@@ -157,23 +175,36 @@ def _parse_tool(value: Any) -> ToolEntry:
     )
 
 
+def _parse_secret(value: Any) -> SecretEntry:
+    data = _mapping(value, "secrets[]")
+    _check_fields(data, SECRET_FIELDS, "secrets[]")
+    return SecretEntry(name=_text(data["name"], "secrets[].name"), backend=_text(data["backend"], "secrets[].backend"))
+
+
 def manifest_from_dict(data: Any) -> Manifest:
     top = _mapping(data, "manifest")
-    _check_fields(top, MANIFEST_FIELDS, "manifest")
+    _check_fields(top, MANIFEST_FIELDS, "manifest", MANIFEST_OPTIONAL_FIELDS)
     schema_version = top["schema_version"]
     if type(schema_version) is not int or schema_version != SCHEMA_VERSION:
         raise ManifestError(f"schema_version must be {SCHEMA_VERSION}, got {schema_version!r}")
     tools = _list_of(top["tools"], "tools", _parse_tool)
     if len({(entry.tool, entry.pinned_version) for entry in tools}) != len(tools):
         raise ManifestError("tools contains duplicate tool and version entries")
-    return Manifest(schema_version=schema_version, tools=tools)
+    secrets = _list_of(top.get("secrets", []), "secrets", _parse_secret)
+    if len({entry.name for entry in secrets}) != len(secrets):
+        raise ManifestError("secrets contains duplicate names")
+    return Manifest(schema_version=schema_version, tools=tools, secrets=secrets)
 
 
 def manifest_to_dict(manifest: Manifest) -> dict[str, Any]:
-    return {
+    data: dict[str, Any] = {
         "schema_version": manifest.schema_version,
         "tools": [_tool_to_dict(entry) for entry in manifest.tools],
     }
+    if manifest.secrets:
+        # Written only when present, so manifests without secrets keep the v0.1 shape.
+        data["secrets"] = [{"name": entry.name, "backend": entry.backend} for entry in manifest.secrets]
+    return data
 
 
 def _tool_to_dict(entry: ToolEntry) -> dict[str, Any]:
@@ -200,3 +231,21 @@ def dump_manifest(manifest: Manifest) -> str:
     data = manifest_to_dict(manifest)
     manifest_from_dict(data)
     return json.dumps(data, indent=MANIFEST_INDENT, ensure_ascii=False) + "\n"
+
+
+def read_manifest(home: Path) -> Manifest:
+    """The manifest at <home>/manifest.json, or an empty one when the file does not exist."""
+    try:
+        text = (home / MANIFEST_FILENAME).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return empty_manifest()
+    return load_manifest(text)
+
+
+def update_manifest(home: Path, change: Callable[[Manifest], Manifest]) -> Manifest:
+    """Read, change and atomically write the manifest under a cross-process lock."""
+    path = home / MANIFEST_FILENAME
+    with file_lock(path.with_name(path.name + LOCK_SUFFIX)):
+        updated = change(read_manifest(home))
+        atomic_write_text(path, dump_manifest(updated))
+    return updated

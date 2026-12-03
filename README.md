@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: v0.2.0. Phase 0, the router and quota ledger, and `notostack run` (route, call the model, record usage). `version`, `doctor`, `consent`, `route`, `ledger` and `run` work. `install` and `uninstall` are stubs.
+Status: v0.3.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage) and keyring secrets. `version`, `doctor`, `consent`, `route`, `ledger`, `run` and `secret` work. `install` and `uninstall` are stubs.
 
 ## Install
 
@@ -81,6 +81,20 @@ Example `<home>/models.json` for a local Ollama model (keep the Claude aliases i
 
 Exit codes for `run`: `0` success, `1` every attempt failed or nothing above the failed tier could take the task (also bad data files, lock timeout), `2` usage error or empty prompt, `3` no route at the first attempt.
 
+## Secrets
+
+```
+notostack secret set openrouter        # prompts without echo; or: printf %s "$KEY" | notostack secret set openrouter
+notostack secret list [--json]         # names and backends, never values
+notostack secret delete openrouter
+```
+
+Secrets need the optional extra: `uv tool install --force 'notostack[secrets] @ <path to clone>'`. Without it, `secret set` and `secret delete` exit 1 with that hint. Everything else works without it.
+
+notostack stores each secret under service `notostack` in the native OS keychain: Windows Credential Manager, macOS Keychain, or Secret Service or KWallet on Linux. If none is available, for example on headless Linux or over SSH without a D-Bus session, it uses an encrypted file `<home>/secrets.cfg` (`keyrings.cryptfile`: AES-GCM with an Argon2-derived key, file mode 0600 on POSIX). The file's passphrase comes from `NOTOSTACK_SECRETS_PASSPHRASE`, or from a prompt in a terminal (asked twice for a new file). Without either, the command exits 1. notostack never uses a plaintext backend.
+
+Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` records each name and the backend holding it, never the value. `secret delete` refuses when the secret lives in a backend that is not available in this session. Deleting the last file-backed secret removes `secrets.cfg`.
+
 ## Development
 
 ```
@@ -103,7 +117,11 @@ uv run python -m unittest discover -s tests
 - Planned shape: `notostack install --accept-license TOOL`, repeatable. The consent library already takes a set of accepted tool names. `install` is not wired yet.
 - The tool registry ships empty. The CI wheel job checks that `tools.json` is in the installed wheel. `models.json` and `rules.json` are in the wheel too, but CI does not assert them.
 - `notostack doctor` reads the environment only, with no writes and no network. Its probes are `uv --version` and `node --version`, and only when a registered tool needs Node.
-- The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. Nothing creates or reads it yet.
+- The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. Only `secret set` and `secret delete` write it so far (the `secrets` list). Tool entries come with `install`.
+- `install.sh` and `install.ps1` install notostack without the `secrets` extra. Add it with the `uv tool install` line in Secrets.
+- `keyrings.cryptfile` 1.3.9 is the latest release (2022-11-20). It works on Python 3.10 to 3.14 in our tests, but upstream releases are rare.
+- `NOTOSTACK_SECRETS_PASSPHRASE` in the environment is visible to other processes of the same user. Prefer the prompt where a terminal exists.
+- Secrets stored in a native keychain are tested with a fake backend only. The real encrypted-file backend has an optional test that runs when the extra is installed.
 
 - Routing thresholds are untuned defaults, not measurements.
 - The ledger is local to one machine and one `<home>`. `notostack run` records each call automatically. Usage made outside `notostack run` is not seen unless passed to `ledger record`. A provider that omits `usage.total_tokens` is recorded with 0 tokens.

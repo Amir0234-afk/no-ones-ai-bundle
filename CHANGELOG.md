@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.3.0 - unreleased
+
+Phase 1 item 2: keyring secrets.
+
+Added:
+
+- `notostack secret set NAME`, `secret delete NAME` and `secret list [--json]`. `set` reads the value without echo from a terminal, or from stdin. No command prints a secret value.
+- `notostack.secretstore`: `open_store`, `set_secret`, `get_secret`, `delete_secret`, `list_secrets`. It uses the native OS keychain through `keyring` (Windows Credential Manager, macOS Keychain, Secret Service or KWallet on Linux). Where none is available, as on headless Linux, it uses an encrypted file at `<home>/secrets.cfg` through `keyrings.cryptfile` (AES-GCM, Argon2 key). The file's passphrase comes from `NOTOSTACK_SECRETS_PASSPHRASE` or a terminal prompt.
+- Optional extra `notostack[secrets]` with exact pins for the whole dependency tree (19 packages). The core does not import `keyring` at import time, and works without the extra.
+- Manifest: optional top-level `secrets` list (`name`, `backend`; never values). `manifest.read_manifest` and `manifest.update_manifest` (locked, atomic).
+
+Security:
+
+- notostack picks the backend itself and never uses `keyring`'s automatic choice, because installing `keyrings.cryptfile` also registers a plaintext backend.
+- Backend errors are reported by exception type only, so a backend message cannot echo a value.
+
 ## v0.2.0 - unreleased
 
 Phase 1 item 1: automatic ledger recording.

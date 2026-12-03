@@ -1,0 +1,53 @@
+import argparse
+import json
+import sys
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+
+from notostack.catalog import CatalogError, load_models
+from notostack.gateway import PROFILES, GatewayError, start, status, stop
+from notostack.manifest import ManifestError
+from notostack.secretstore import SecretsError, SecretStore, get_secret
+
+FAILURE_EXIT_CODE = 1
+
+
+def add_parsers(subcommands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    parser = subcommands.add_parser("gateway", help="start, stop or check the local LiteLLM gateway")
+    actions = parser.add_subparsers(dest="gateway_command", required=True)
+    starter = actions.add_parser("start", help="write the config and start the gateway on 127.0.0.1")
+    starter.add_argument(
+        "--profile", choices=PROFILES, default=PROFILES[0], help="local models: laptop (Ollama) or pc (llama-swap)"
+    )
+    actions.add_parser("stop", help="stop the gateway and its whole process group")
+    checker = actions.add_parser("status", help="exit 0 when running and healthy, 1 otherwise")
+    checker.add_argument("--json", action="store_true", help="print machine-readable output")
+
+
+def run(args: argparse.Namespace, home: Path, open_store: Callable[[Path], SecretStore]) -> int:
+    try:
+        if args.gateway_command == "status":
+            state = status(home)
+            if args.json:
+                print(json.dumps(
+                    {"running": state.running, "healthy": state.healthy, "pid": state.pid, "port": state.port}
+                ))
+            elif state.running:
+                print(f"running on 127.0.0.1:{state.port} (pid {state.pid}), healthy: {state.healthy}")
+            else:
+                print("not running")
+            return 0 if state.running and state.healthy else FAILURE_EXIT_CODE
+        if args.gateway_command == "stop":
+            print("stopped" if stop(home) else "not running")
+            return 0
+        store = cache(lambda: open_store(home))  # opened only when a model needs an API key
+        state, rendered = start(home, load_models(home), args.profile, lambda name: get_secret(store(), name))
+        for reason in rendered.skipped:
+            print(f"warning: skipped {reason}", file=sys.stderr)
+        print(f"gateway running on 127.0.0.1:{state.port} (pid {state.pid}), profile {args.profile}, "
+              f"{len(rendered.config['model_list'])} models")
+        return 0
+    except (GatewayError, CatalogError, SecretsError, ManifestError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return FAILURE_EXIT_CODE

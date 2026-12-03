@@ -68,7 +68,7 @@ echo "explain this stack trace" | notostack run --task-type explain --json -
 
 `run` routes the task like `route`, sends the prompt to the chosen model and prints the answer. It then records one request, the tokens the provider reported and any rate-limit headers with `ledger record`. If the call fails, it warns, raises the tier floor one step and routes again, for at most 3 attempts. `--size` defaults to an estimate of 4 characters per token.
 
-A model's `provider` picks the adapter. Providers are listed in `providers.json` as `{"name": "base URL"}`. The shipped file has `{"ollama": "http://127.0.0.1:11434/v1"}`. A file at `<home>/providers.json` replaces it whole. Every provider speaks the OpenAI-compatible `/chat/completions` API. Base URLs must be on localhost (`localhost` or a loopback IP). notostack ignores `http_proxy` and does not follow redirects, so requests never leave the machine. Remote free APIs are reached only through a local gateway.
+A model's `provider` picks the adapter. Providers are listed in `providers.json` as `{"name": "base URL"}` or `{"name": {"base_url": ..., "api_key_file": "path relative to <home>"}}`. The shipped file has `ollama` at `http://127.0.0.1:11434/v1` and `litellm` (the gateway) at `http://127.0.0.1:4000/v1` with key file `gateway/master.key`. A file at `<home>/providers.json` replaces it whole. Every provider speaks the OpenAI-compatible `/chat/completions` API. Base URLs must be on localhost (`localhost` or a loopback IP). notostack ignores `http_proxy` and does not follow redirects, so requests never leave the machine. Remote free APIs are reached only through a local gateway.
 
 Example `<home>/models.json` for a local Ollama model (keep the Claude aliases if you want them):
 
@@ -95,6 +95,31 @@ notostack stores each secret under service `notostack` in the native OS keychain
 
 Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` records each name and the backend holding it, never the value. `secret delete` refuses when the secret lives in a backend that is not available in this session. Deleting the last file-backed secret removes `secrets.cfg`.
 
+## Gateway (LiteLLM)
+
+```
+notostack gateway start --profile laptop   # or: --profile pc
+notostack gateway status [--json]          # exit 0 when running and healthy
+notostack gateway stop
+```
+
+The gateway is LiteLLM 1.110.1 in its own venv at `<home>/gateway/venv`. The library function `notostack.gateway.install` installs it after license consent. `notostack install` will call it once item 10 wires it up. The install uses a hash-pinned lock that ships with notostack (Linux x86_64 and macOS arm64), and is refused if it adds a `.pth` file. `notostack.gateway.uninstall` stops the proxy and removes `<home>/gateway` and its manifest entry.
+
+`start` writes `<home>/gateway/config.yaml` with every catalog model whose `provider` is `litellm`:
+
+```
+[
+  {"id": "qwen-gw", "tier": "local", "provider": "litellm", "upstream": "qwen2.5-coder:7b"},
+  {"id": "groq-8b", "tier": "free", "provider": "litellm", "upstream": "groq/llama-3.1-8b-instant", "secret": "groq"}
+]
+```
+
+- Local models go to Ollama at `127.0.0.1:11434` (`laptop`) or to llama-swap at `127.0.0.1:8080` (`pc`). `upstream` is the model name there; it defaults to `id`.
+- Free-API models use `upstream` as LiteLLM's model name. Their key is the secret named in `secret` (`notostack secret set groq`). A model whose secret is not stored is skipped with a warning. The config holds only an environment-variable reference, never the key.
+- Claude tiers are refused: subscription OAuth never goes through the gateway.
+
+The proxy listens on `127.0.0.1:4000` only. It runs with a scrubbed environment: `PATH`, `LANG`, `HOME` set to `<home>/gateway`, a master key and the secrets the config needs. Each start writes a new random master key to `<home>/gateway/master.key` (mode 0600), which `run` sends to the gateway. `stop` ends the whole process group and deletes the key. LiteLLM telemetry is off by default, and `LITELLM_LOCAL_MODEL_COST_MAP=True` stops its cost-map download. The proprietary `litellm-enterprise` package and the prebuilt `litellm-gateway` binary are not installed.
+
 ## Development
 
 ```
@@ -113,15 +138,23 @@ uv run python -m unittest discover -s tests
 - Phase 1 hooks must live inside Claude Code's own `hooks` key. The owned `_notostack` key does not cover them. Phase 1 needs a separate mechanism, which is not designed yet.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
-- Consent accepted by `notostack consent` is not persisted yet. Manifest writes come with `notostack install`.
+- Consent accepted by `notostack consent` is not persisted yet. The gateway install records consent in its manifest entry. The other tools will do the same when `notostack install` is wired up.
 - Planned shape: `notostack install --accept-license TOOL`, repeatable. The consent library already takes a set of accepted tool names. `install` is not wired yet.
-- The tool registry ships empty. The CI wheel job checks that `tools.json` is in the installed wheel. `models.json` and `rules.json` are in the wheel too, but CI does not assert them.
+- The tool registry lists one tool, `litellm` 1.110.1. The CI wheel job checks that `tools.json`, `models.json`, `rules.json` and `providers.json` are in the installed wheel. It does not check the gateway lock files yet.
 - `notostack doctor` reads the environment only, with no writes and no network. Its probes are `uv --version` and `node --version`, and only when a registered tool needs Node.
-- The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. Only `secret set` and `secret delete` write it so far (the `secrets` list). Tool entries come with `install`.
+- The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. `secret set` and `secret delete` write the `secrets` list. The gateway install and uninstall functions write the `litellm` tool entry. There is no CLI for them until item 10.
 - `install.sh` and `install.ps1` install notostack without the `secrets` extra. Add it with the `uv tool install` line in Secrets.
 - `keyrings.cryptfile` 1.3.9 is the latest release (2022-11-20). It works on Python 3.10 to 3.14 in our tests, but upstream releases are rare.
 - `NOTOSTACK_SECRETS_PASSPHRASE` in the environment is visible to other processes of the same user. Prefer the prompt where a terminal exists.
 - Secrets stored in a native keychain are tested with a fake backend only. The real encrypted-file backend has an optional test that runs when the extra is installed.
+
+- The gateway runs on Linux x86_64 and macOS arm64 only. It is not supported on Windows, a deliberate exception to "works on Windows, macOS and Linux": LiteLLM needs `pywin32` there, which installs a `.pth` file, and the install refuses `.pth` files. This will be revisited only if a Windows lock can be built and tested in CI, and then only `pywin32.pth` would be allowed, matched by its exact hash. Linux arm64 and Intel macOS have no lock. `gateway start`, `stop` and `status` are POSIX-only.
+- The gateway was run against a real Ollama on Linux only. macOS and the `pc` profile (llama-swap) are tested with a stub proxy only.
+- The gateway port is fixed at 4000 and the llama-swap address at `127.0.0.1:8080`.
+- The gateway venv uses Python 3.12, which uv downloads if it is missing. The install needs network access to PyPI. Every wheel is checked against its pinned hash.
+- `config.yaml` is JSON, which YAML readers accept. It is regenerated on every start, so edits to it are lost.
+- LiteLLM loads a `.env` file from its working directory, `<home>/gateway`. notostack never writes one there.
+- A stopped gateway's adapter fails with "no API key" (no response, so nothing is recorded), and `run` escalates.
 
 - Routing thresholds are untuned defaults, not measurements.
 - The ledger is local to one machine and one `<home>`. `notostack run` records each call automatically. Usage made outside `notostack run` is not seen unless passed to `ledger record`. A provider that omits `usage.total_tokens` is recorded with 0 tokens.

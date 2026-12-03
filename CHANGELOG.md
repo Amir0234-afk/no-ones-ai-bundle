@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.4.0 - unreleased
+
+Phase 1 item 3: LiteLLM gateway.
+
+Added:
+
+- `notostack gateway start [--profile laptop|pc]`, `gateway stop`, `gateway status [--json]`. The proxy listens on `127.0.0.1:4000` only, in its own process group. `stop` ends the whole group, so no process is left behind.
+- `notostack.gateway`: `install` and `uninstall` library functions (the CLI wiring is item 10). `install` asks for consent, creates `<home>/gateway/venv` with uv (Python 3.12) and installs LiteLLM 1.110.1 from a lock shipped in the package. `uninstall` stops the proxy and removes `<home>/gateway` and its manifest entry. Stored secrets are kept.
+- Hash-pinned locks for Linux x86_64 and macOS arm64: 118 packages each, one sha256 per wheel. The gateway is not supported on Windows (`pywin32` installs a `.pth` file there). They are installed with `uv pip install --no-deps --require-hashes --only-binary :all:`.
+- Config generated from the catalog and the manifest. Every model with `provider: "litellm"` is listed. The `laptop` profile sends local models to Ollama at `127.0.0.1:11434`, and the `pc` profile sends them to llama-swap at `127.0.0.1:8080`. A free-API model gets its key from the secret named in its `secret` field, through an environment variable. A model whose secret is not stored is skipped with a warning.
+- Catalog: optional `upstream` and `secret` fields on a model.
+- Registry: `litellm` 1.110.1 (MIT).
+- `providers.json`: a provider may be `{"base_url": ..., "api_key_file": ...}`. The shipped file adds `litellm` at `http://127.0.0.1:4000/v1` with the key file `gateway/master.key`.
+
+Changed:
+
+- The adapter sends `Authorization: Bearer <key>` when the provider has a key file, and reads the file on every call. It reports the actual model from the `x-litellm-model-name` header when the gateway sends it.
+- `adapters._opener` is now the public `adapters.local_opener`.
+
+Security:
+
+- The install is refused, and the venv removed, if it adds any `.pth` file.
+- The proprietary `litellm-enterprise` package is not installed. The prebuilt `litellm-gateway` binary is deleted after the install, because the proxy does not use it and its provenance does not tie it to the release tag.
+- The proxy runs with a scrubbed environment. It gets only `PATH`, `LANG`, `HOME` (set to `<home>/gateway`), the master key, `LITELLM_LOCAL_MODEL_COST_MAP=True` (no download at start) and the secrets that the configured models need. Nothing from the user's environment or `~/.claude` is passed.
+- Each start writes a new random master key (file mode 0600). `stop` deletes it. Claude tiers are refused in the gateway config.
+
 ## v0.3.0 - unreleased
 
 Phase 1 item 2: keyring secrets.

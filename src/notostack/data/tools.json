@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "tool": "litellm",
+    "pinned_version": "1.110.1",
+    "license": "MIT (installed without the proprietary litellm-enterprise package)",
+    "license_url": "https://github.com/BerriAI/litellm/blob/v1.110.1/LICENSE",
+    "needs_node": false
+  }
+]

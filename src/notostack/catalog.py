@@ -9,7 +9,7 @@ TIERS = ("local", "free", "haiku", "sonnet", "opus")
 TASK_TYPES = ("trivial", "explain", "edit", "debug", "review", "refactor", "design")
 MODELS_FILENAME = "models.json"
 RULES_FILENAME = "rules.json"
-MODEL_FIELDS = frozenset({"id", "tier", "provider", "context_tokens", "limits"})
+MODEL_FIELDS = frozenset({"id", "tier", "provider", "context_tokens", "limits", "upstream", "secret"})
 MODEL_REQUIRED = frozenset({"id", "tier", "provider"})
 LIMIT_FIELDS = frozenset({"requests_per_window", "tokens_per_window", "window_seconds"})
 RULE_FIELDS = frozenset({"id", "task_type", "max_size_tokens", "min_tier"})
@@ -36,6 +36,9 @@ class Model:
     provider: str
     context_tokens: int | None
     limits: Limits | None
+    # Gateway only: the model name upstream (LiteLLM form for free APIs) and the secret holding its API key.
+    upstream: str | None = None
+    secret: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,8 @@ def _parse_model(value: Any, index: int) -> Model:
         provider=_text(entry["provider"], f"{where}.provider"),
         context_tokens=_optional_int(entry, "context_tokens", where, 1),
         limits=limits,
+        upstream=_text(entry["upstream"], f"{where}.upstream") if "upstream" in entry else None,
+        secret=_text(entry["secret"], f"{where}.secret") if "secret" in entry else None,
     )
 
 

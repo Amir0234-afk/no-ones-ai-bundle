@@ -33,7 +33,7 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 4. Every change to the user's machine is in the manifest and reversible.
 5. Pin every version. Upgrades are explicit.
 6. Core logic: no new dependencies, no network. Provider adapters are the edge, not core: stdlib only, localhost URLs only, environment proxies ignored, redirects not followed (owner decision 2026-12-03).
-7. Everything works on Windows, macOS and Linux.
+7. Everything works on Windows, macOS and Linux. Named exception (owner, 2026-12-03): the LiteLLM gateway is not supported on Windows (O12, DECISIONS as).
 8. Subscription OAuth is never proxied or routed through a gateway (Anthropic terms).
 
 ## 3. Status
@@ -43,13 +43,14 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 | Phase 0: Foundation | Released as v0.1.0. Green on CI across Linux, Windows, macOS. |
 | Phase 1 step 1: router, ledger, `route` and `ledger` CLI | Released as v0.1.0. |
 | Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, committed locally on `phase1` (b0b2490). Not pushed. Verified on Linux. Wheel checked 2026-12-03: `providers.json`, `models.json`, `rules.json`, `tools.json` present. Windows and macOS not run yet (CI runs only after a push). |
-| Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, built on `phase1`, awaiting owner "commit". Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). Native keychains on Windows, macOS and Linux not exercised. |
+| Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, committed locally on `phase1` (aa170a6), CI changes in f57ea82. Not pushed. Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). Native keychains on Windows, macOS and Linux not exercised. |
+| Phase 1 item 3: LiteLLM gateway (`gateway`, `gateway` CLI, hash locks) | v0.4.0, built on `phase1`, awaiting owner "commit". Verified on Linux x86_64 on 2026-12-03. A real install into a home path with a space, `gateway start --profile laptop`, then `run` through the gateway to Ollama `qwen2.5:0.5b`: answered, ledger recorded, actual model from the header. Then `stop` (no strays) and `uninstall` (dir and manifest entry gone). macOS arm64 lock resolved and scanned but not run. Not supported on Windows, a named exception to principle 7 (O12). |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | LiteLLM gateway, hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
+| Phase 1 remaining | Hooks and CLAUDE.md fallback, shared rules file, RTK, code-review-graph, Claude tier routing, chat pack, wiring `install` and `uninstall`. |
 | Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 300, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus the real `keyrings.cryptfile` test, which runs only with the `secrets` extra and passed when run with it). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
+Test count: 325, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus the real `keyrings.cryptfile` test, which runs only with the `secrets` extra and passed when run with it). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -60,7 +61,7 @@ Test count: 300, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus 
 | uv | `0.11.23`, versioned Astral installer, SHA-256 verified, shell profiles never edited. Existing uv is reused, never upgraded. | Pinned, one path on all OSes. Hashes in DECISIONS.md. |
 | Build backend | `uv_build==0.11.23` | Pin-everything rule. |
 | CI | `.github/workflows/ci.yml`: `test` (3 OS x Python 3.10, 3.12, 3.14), `wheel`, `install` (real round trip). Only third-party action is `actions/checkout`, pinned by SHA. | Proves the three-OS round trip and the 3.10 floor. |
-| Gateway (V1) | LiteLLM proxy, own venv, pinned | Mature, OpenAI-compatible. Others after V1. |
+| Gateway (V1) | LiteLLM 1.110.1 (MIT) `[proxy]`, own venv at `<home>/gateway/venv` (Python 3.12), installed `--no-deps --require-hashes` from shipped locks (Linux x86_64, macOS arm64; 118 packages). Without `litellm-enterprise` and without the `litellm-gateway` binary. `semver` 3.1.3 security exception. DECISIONS af to as. | Mature, OpenAI-compatible. Others after V1. |
 | Local inference (V1) | Ollama (laptop, 11434), llama-swap (PC) | Both machines in use. |
 | Compression (V1) | RTK for Bash output | One tool first. Licence (BUSL-1.1) needs review before its phase. |
 | Code graph (V1) | code-review-graph (MIT) | One tool first. |
@@ -80,6 +81,7 @@ Test count: 300, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus 
 | `notostack ledger show [--json]` | Prints the ledger. Read-only. |
 | `notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]` | Manual ledger write. |
 | `notostack secret set NAME`, `secret delete NAME`, `secret list [--json]` | Secrets in the OS keychain or the encrypted file. Values never printed. Needs `notostack[secrets]` for set and delete. Exit 1 on backend, passphrase or missing-extra errors, 2 on a bad name or empty value. |
+| `notostack gateway start [--profile laptop\|pc]`, `gateway stop`, `gateway status [--json]` | LiteLLM proxy on `127.0.0.1:4000`. `start` regenerates the config, writes a new master key and waits for health. `stop` ends the whole process group. `status` exits 0 only when running and healthy. Errors exit 1. POSIX only. |
 | `notostack run --task-type T [--size N] [--json] PROMPT` | Routes, calls the model through its provider adapter, records the call in the ledger (through `ledger.record`, the only write path), escalates one tier on failure, at most 3 attempts. `-` reads the prompt from stdin. |
 | `doctor`, `consent`, `version` | Phase 0. `install` and `uninstall` are stubs. |
 
@@ -110,10 +112,11 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 ### 5.4a Runs and adapters
 
 - An adapter is a callable `(model_id, prompt) -> Completion(text, model, tokens, headers)`. Failure raises `AdapterError`. Its `headers` are set when the provider answered and are `None` when nothing answered.
-- `providers.json` maps provider name to an OpenAI-compatible base URL. Shipped: `{"ollama": "http://127.0.0.1:11434/v1"}`. `<home>/providers.json` replaces it whole. Non-loopback URLs are rejected (exit 1).
+- `providers.json` maps provider name to an OpenAI-compatible base URL, or to `{base_url, api_key_file}` (path relative to `<home>`, read on each call, sent as a Bearer token). Shipped: `ollama` at `http://127.0.0.1:11434/v1`, `litellm` at `http://127.0.0.1:4000/v1` with `gateway/master.key`. `<home>/providers.json` replaces it whole. Non-loopback URLs are rejected (exit 1).
 - The model's `provider` picks the adapter. A provider without an adapter is a failed attempt.
 - A successful call records 1 request, the reported `usage.total_tokens` (0 if missing) and the response headers. A failed call that got a response records 1 request, 0 tokens and its headers, so `retry-after` blocks the model. A failed call without a response records nothing.
 - Without `--size`, size is estimated at 4 characters per token.
+- `Completion.model` is the `x-litellm-model-name` response header when present, else the body's `model`, else the requested id.
 
 ### 5.5 Catalog and rules
 
@@ -121,6 +124,7 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 - Missing override: shipped defaults. A path that exists but is not a readable file (such as a directory) is an error, exit 1.
 - User files are read as `utf-8-sig`.
 - A per-window request or token limit without `window_seconds` is a catalog error.
+- Optional model fields `upstream` (the gateway's upstream model name, default `id`) and `secret` (the secret holding a free API's key). Only the gateway reads them.
 
 ### 5.6 Exit codes
 
@@ -145,13 +149,15 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | `runner.py` | `run_task`, `RunResult`, `Attempt`, `TaskFailed`, `estimate_tokens`. |
 | `secretstore.py` | `open_store`, `select_backend`, `open_file_backend`, `set_secret`, `get_secret`, `delete_secret`, `list_secrets`, `default_passphrase`, `SecretsError`. |
 | `secrets_cli.py` | `secret` commands. |
+| `gateway.py` | `install`, `uninstall`, `install_gateway`, `render_config`, `start`, `stop`, `status`, `scrubbed_env`, `lock_name`, `GatewayError`. |
+| `gateway_cli.py` | `gateway` commands. |
 | `routing_cli.py` | `route`, `ledger` and `run` commands and their exit handling. |
 | `cli.py` | Entry point. `Context` carries home, clock, the adapter factory, the secret-store factory and the secret reader so tests can inject them. |
 | Phase 0 | `doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`. |
 
 ### 5.8 Files under `$NOTOSTACK_HOME`
 
-`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`, `manifest.json.lock`, `secrets.cfg` (only without a native keychain).
+`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`, `manifest.json.lock`, `secrets.cfg` (only without a native keychain), `gateway/` (`venv/`, `lock.txt`, `config.yaml`, `proxy.log`; `proxy.pid` and `master.key` while running).
 
 ## 6. Phase 0 machinery (locked)
 
@@ -171,10 +177,9 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### Phase 1: Core token stack (v1.0)
 
-Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0).
+Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64).
 
 Not done, in order:
-3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
 4. Hooks and the CLAUDE.md fallback.
 5. Generated shared rules file.
 6. RTK.
@@ -200,11 +205,12 @@ Closed items (O1 to O4, O6, O7, O11) are recorded in DECISIONS.md and section 10
 | O5 | Accepted. Deleting a held lock file on Windows has no test. Documented in README Known limits. | Owner | Revisit if a Windows lock bug is reported. |
 | O8 | Accepted, not extracted. `registry.py` and `manifest.py` raise different exception classes and use different messages. Reason in DECISIONS.md. | Owner | Revisit if a third validator appears. |
 | O9 | RTK BUSL-1.1 and context-mode ELv2 licence review. | Owner | Before the Phase 1 item "RTK installed and configured", and before context-mode joins any phase. |
+| O12 | Gateway on Windows. Decided 2026-12-03: unsupported for now, a named exception to principle 7. LiteLLM needs `pywin32` 312 there (through `mcp`), which installs `pywin32.pth` (`import pywin32_bootstrap`), and the no-`.pth` rule refuses it. Does not block other items. | Owner | Revisit after item 10, and only if a Windows lock can be built and tested on `windows-latest` CI. If revisited, the only allowed `.pth` is `pywin32.pth`, matched by exact content hash against the pinned wheel. No blanket `.pth` allowance. |
 | O10 | `claude plugin` subcommands on the target Claude Code version. | Owner | Before the Phase 1 item "Hooks (`PreToolUse`)", and before CLI-Anything (Phase 1.x). |
 
 ## 9. Known conflicts in the source docs
 
-None known. Rechecked 2026-12-03 after the v0.3.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on `run`, secrets, versioning and item order). Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
+None known. Rechecked 2026-12-03 after the v0.4.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on the gateway, `run`, secrets, versioning and item order). Decision (p) said the gateway would need no code change. That was wrong (it needs a key header). Decision an records the correction. Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
 
 ## 10. Audit status (2026-12-03)
 
@@ -231,7 +237,7 @@ Public scrub (O6), 2026-12-03:
 
 - Use `uv run` for everything. Bare `python3` cannot import the package.
 - Test command: `uv run python -m unittest discover -s tests`.
-- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.3.0: 98% overall, `adapters.py`, `runner.py`, `secretstore.py`, `secrets_cli.py` 100%, lowest `fileio.py` at 84%.
+- Coverage is ephemeral: `uv run --with coverage coverage run --source=src/notostack -m unittest discover -s tests`, then `uv run --with coverage coverage report -m`. Target 80% overall and per new file. Last measured 2026-12-03 on Linux at v0.4.0: 98% overall, `gateway.py` 96%, `gateway_cli.py`, `adapters.py`, `runner.py`, `secretstore.py`, `secrets_cli.py` 100%, lowest `fileio.py` at 84%.
 - Do not add dependencies. Pin exact versions. Extras pins: releases at least 14 days old unless a published security fix requires newer (owner, 2026-12-03). Exception: `keyring` and `keyrings.cryptfile` as a pinned optional extra (item 2), never imported by the core at import time.
 - Phase 1 sequencing (owner, 2026-12-03): work on local branch `phase1`. Finish one item (tests, docs, version bump), report, and wait for the owner's "commit" before starting the next.
 - Do not touch `.github/`, ROADMAP.md or DECISIONS.md unless asked.
@@ -247,8 +253,7 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (item 1 committed as v0.2.0; item 2 built as v0.3.0, awaiting commit):
-3. LiteLLM gateway: config generated from the manifest, profiles `laptop` (Ollama) and `pc` (llama-swap).
+Phase 1 order, from section 7 (items 1 and 2 committed as v0.2.0 and v0.3.0; item 3 built as v0.4.0, awaiting commit):
 4. Hooks and the CLAUDE.md fallback. Needs O10 first.
 5. Generated shared rules file.
 6. RTK. Needs O9 first.

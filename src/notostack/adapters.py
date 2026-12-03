@@ -23,6 +23,9 @@ CHAT_PATH = "/chat/completions"
 REQUEST_TIMEOUT_SECONDS = 300.0
 ALLOWED_SCHEMES = frozenset({"http", "https"})
 LOCALHOST_NAMES = frozenset({"localhost"})
+PROVIDER_FIELDS = frozenset({"base_url", "api_key_file"})
+# LiteLLM answers with the alias in "model" and names the upstream model in this header.
+ACTUAL_MODEL_HEADER = "x-litellm-model-name"
 
 
 class AdapterError(Exception):
@@ -58,22 +61,36 @@ def is_loopback_url(url: str) -> bool:
         return False
 
 
-def parse_providers(text: str, source: str = PROVIDERS_FILENAME) -> dict[str, str]:
+@dataclass(frozen=True)
+class Provider:
+    base_url: str
+    api_key_file: str | None = None  # relative to <home>; read at every call
+
+
+def _parse_provider(name: str, value: Any, source: str) -> Provider:
+    if isinstance(value, str):
+        value = {"base_url": value}
+    if not isinstance(value, dict) or not value.keys() <= PROVIDER_FIELDS or "base_url" not in value:
+        raise ProviderConfigError(f"{source}: provider {name!r} must be a URL or {{base_url, api_key_file?}}")
+    url, key_file = value["base_url"], value.get("api_key_file")
+    if not isinstance(url, str) or not is_loopback_url(url):
+        raise ProviderConfigError(f"{source}: provider {name!r} must be an http(s) URL on localhost, got {url!r}")
+    if key_file is not None and (not isinstance(key_file, str) or not key_file or Path(key_file).is_absolute()):
+        raise ProviderConfigError(f"{source}: provider {name!r} api_key_file must be a path relative to the home")
+    return Provider(base_url=url.rstrip("/"), api_key_file=key_file)
+
+
+def parse_providers(text: str, source: str = PROVIDERS_FILENAME) -> dict[str, Provider]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ProviderConfigError(f"{source}: invalid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ProviderConfigError(f"{source}: top level must be an object of provider name to base URL")
-    providers: dict[str, str] = {}
-    for name, url in data.items():
-        if not isinstance(url, str) or not is_loopback_url(url):
-            raise ProviderConfigError(f"{source}: provider {name!r} must be an http(s) URL on localhost, got {url!r}")
-        providers[name] = url.rstrip("/")
-    return providers
+    return {name: _parse_provider(name, value, source) for name, value in data.items()}
 
 
-def load_providers(home: Path) -> dict[str, str]:
+def load_providers(home: Path) -> dict[str, Provider]:
     text, source = read_data(home, PROVIDERS_FILENAME)
     return parse_providers(text, source)
 
@@ -84,7 +101,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _opener() -> urllib.request.OpenerDirector:
+def local_opener() -> urllib.request.OpenerDirector:
     # Empty ProxyHandler: environment proxies are never used, so requests stay on localhost.
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
@@ -99,7 +116,8 @@ def _parse_completion(body: bytes, requested: str, headers: Mapping[str, str]) -
         raise AdapterError("malformed response: content is not text", headers)
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     tokens = usage.get("total_tokens")
-    model = data.get("model")
+    lowered = {key.lower(): value for key, value in headers.items()}
+    model = lowered.get(ACTUAL_MODEL_HEADER) or data.get("model")
     return Completion(
         text=text,
         model=model if isinstance(model, str) and model else requested,
@@ -108,18 +126,31 @@ def _parse_completion(body: bytes, requested: str, headers: Mapping[str, str]) -
     )
 
 
-def openai_compatible(base_url: str, timeout: float = REQUEST_TIMEOUT_SECONDS) -> Adapter:
+def _read_key(path: Path) -> str:
+    try:
+        key = path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise AdapterError(f"no API key at {path} (is the gateway running?): {type(exc).__name__}") from None
+    if not key:
+        raise AdapterError(f"API key file {path} is empty")
+    return key
+
+
+def openai_compatible(
+    base_url: str, timeout: float = REQUEST_TIMEOUT_SECONDS, api_key_file: Path | None = None
+) -> Adapter:
     """Adapter for an OpenAI-compatible chat endpoint on localhost (Ollama, LiteLLM proxy)."""
     if not is_loopback_url(base_url):
         raise ProviderConfigError(f"refusing non-localhost provider URL {base_url!r}")
     url = base_url.rstrip("/") + CHAT_PATH
-    opener = _opener()
+    opener = local_opener()
 
     def complete(model_id: str, prompt: str) -> Completion:
         payload = {"model": model_id, "messages": [{"role": "user", "content": prompt}], "stream": False}
-        request = urllib.request.Request(
-            url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST"
-        )
+        headers = {"Content-Type": "application/json"}
+        if api_key_file is not None:
+            headers["Authorization"] = f"Bearer {_read_key(api_key_file)}"
+        request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
         try:
             with opener.open(request, timeout=timeout) as response:
                 headers = dict(response.headers.items())
@@ -135,4 +166,7 @@ def openai_compatible(base_url: str, timeout: float = REQUEST_TIMEOUT_SECONDS) -
 
 
 def build_adapters(home: Path) -> dict[str, Adapter]:
-    return {name: openai_compatible(url) for name, url in load_providers(home).items()}
+    return {
+        name: openai_compatible(p.base_url, api_key_file=home / p.api_key_file if p.api_key_file else None)
+        for name, p in load_providers(home).items()
+    }

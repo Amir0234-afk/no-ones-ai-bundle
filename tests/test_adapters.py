@@ -10,6 +10,7 @@ from unittest import mock
 
 from notostack.adapters import (
     AdapterError,
+    Provider,
     ProviderConfigError,
     build_adapters,
     is_loopback_url,
@@ -26,6 +27,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers["Content-Length"])
         self.server.seen.append((self.path, json.loads(self.rfile.read(length))))
+        self.server.auth.append(self.headers.get("Authorization"))
         status, headers, body = self.server.reply
         self.send_response(status)
         for name, value in headers.items():
@@ -42,6 +44,7 @@ class OpenAICompatibleTests(unittest.TestCase):
     def setUp(self):
         self.server = HTTPServer(("127.0.0.1", 0), _Handler)
         self.server.seen = []
+        self.server.auth = []
         self.server.reply = (200, {"x-ratelimit-remaining-requests": "9"}, json.dumps(OK_BODY).encode())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -59,6 +62,29 @@ class OpenAICompatibleTests(unittest.TestCase):
         self.assertEqual(path, "/v1/chat/completions")
         self.assertEqual(payload["model"], "qwen")
         self.assertEqual(payload["messages"], [{"role": "user", "content": "hello"}])
+
+    def test_litellm_header_names_the_actual_model(self):
+        self.server.reply = (200, {"X-LiteLLM-Model-Name": "ollama_chat/qwen2.5:0.5b"}, json.dumps(OK_BODY).encode())
+        self.assertEqual(openai_compatible(self.base)("alias", "p").model, "ollama_chat/qwen2.5:0.5b")
+
+    def test_api_key_file_is_read_per_call(self):
+        with tempfile.TemporaryDirectory() as home:
+            key = Path(home, "master.key")
+            adapter = openai_compatible(self.base, api_key_file=key)
+            with self.assertRaises(AdapterError) as caught:
+                adapter("m", "p")
+            self.assertIsNone(caught.exception.headers)
+            self.assertIn("is the gateway running", str(caught.exception))
+            key.write_text("sk-one\n", encoding="utf-8")
+            adapter("m", "p")
+            key.write_text("sk-two", encoding="utf-8")
+            adapter("m", "p")
+            key.write_text("  ", encoding="utf-8")
+            with self.assertRaises(AdapterError):
+                adapter("m", "p")
+        self.assertEqual(self.server.auth, ["Bearer sk-one", "Bearer sk-two"])
+        openai_compatible(self.base)("m", "p")
+        self.assertIsNone(self.server.auth[-1])
 
     def test_missing_usage_and_model_fall_back(self):
         body = {"choices": [{"message": {"content": "x"}}]}
@@ -110,12 +136,19 @@ class ProviderConfigTests(unittest.TestCase):
             self.assertFalse(is_loopback_url(url), url)
 
     def test_parse_rejects_bad_config(self):
-        for text in ("[]", "not json", '{"x": 1}', '{"x": "http://192.168.1.5:11434"}'):
+        for text in ("[]", "not json", '{"x": 1}', '{"x": "http://192.168.1.5:11434"}', '{"x": {"api_key_file": "k"}}',
+                     '{"x": {"base_url": "http://localhost:1", "extra": 1}}',
+                     '{"x": {"base_url": "http://localhost:1", "api_key_file": "/abs/key"}}',
+                     '{"x": {"base_url": "http://localhost:1", "api_key_file": ""}}'):
             with self.subTest(text=text), self.assertRaises(ProviderConfigError):
                 parse_providers(text)
 
     def test_parse_strips_trailing_slash(self):
-        self.assertEqual(parse_providers('{"o": "http://localhost:1/v1/"}'), {"o": "http://localhost:1/v1"})
+        self.assertEqual(parse_providers('{"o": "http://localhost:1/v1/"}'), {"o": Provider("http://localhost:1/v1")})
+        self.assertEqual(
+            parse_providers('{"g": {"base_url": "http://localhost:4000/v1", "api_key_file": "gateway/k"}}'),
+            {"g": Provider("http://localhost:4000/v1", "gateway/k")},
+        )
 
     def test_refuses_remote_adapter(self):
         with self.assertRaises(ProviderConfigError):
@@ -123,7 +156,13 @@ class ProviderConfigTests(unittest.TestCase):
 
     def test_shipped_and_override(self):
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(load_providers(Path(home)), {"ollama": "http://127.0.0.1:11434/v1"})
+            self.assertEqual(
+                load_providers(Path(home)),
+                {
+                    "ollama": Provider("http://127.0.0.1:11434/v1"),
+                    "litellm": Provider("http://127.0.0.1:4000/v1", "gateway/master.key"),
+                },
+            )
             Path(home, "providers.json").write_text('{"gw": "http://localhost:4000/v1"}', encoding="utf-8")
             self.assertEqual(list(build_adapters(Path(home))), ["gw"])
 

@@ -8,11 +8,13 @@
 | `fileio.py` | `file_lock` (OS lock on a sidecar file), `atomic_write_text`, `replace_with_retry`, `LockTimeout`. |
 | `ledger.py` | Ledger types, `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure: no I/O. |
-| `adapters.py` | Provider adapters. An adapter is a callable `(model_id, prompt) -> Completion`. It raises `AdapterError`, which carries the response headers when the provider answered and `None` when nothing answered. `openai_compatible(base_url)` serves Ollama and, later, the LiteLLM gateway. `load_providers` reads `providers.json` and accepts localhost URLs only. |
+| `adapters.py` | Provider adapters. An adapter is a callable `(model_id, prompt) -> Completion`. It raises `AdapterError`, which carries the response headers when the provider answered and `None` when nothing answered. `openai_compatible(base_url, api_key_file=None)` serves Ollama and the LiteLLM gateway. It sends a Bearer key read from the file on each call, and reports the actual model from `x-litellm-model-name`. `load_providers` reads `providers.json` and accepts localhost URLs only. `local_opener` ignores environment proxies and redirects. |
 | `runner.py` | `run_task`: route, call the adapter, record in the ledger, escalate with `next_tier` on failure, at most `DEFAULT_MAX_ATTEMPTS` (3) calls. `TaskFailed`, `RunResult`, `Attempt`. |
 | `routing_cli.py` | The `route`, `ledger` and `run` argparse commands and their exit-code handling. |
 | `secretstore.py` | Secrets. `select_backend` picks the highest-priority native `keyring.backends.*` backend (never fail, null, chainer or plaintext), else `open_file_backend` (`keyrings.cryptfile` at `<home>/secrets.cfg`). `set_secret`, `get_secret`, `delete_secret`, `list_secrets`. Imports `keyring` only inside functions. |
 | `secrets_cli.py` | The `secret set`, `secret delete` and `secret list` commands. |
+| `gateway.py` | LiteLLM gateway. `install`/`uninstall` (consent, `<home>/gateway/venv` from a shipped hash lock, `.pth` refusal, binary removal, manifest entry), `render_config` (catalog plus manifest secrets, per profile), `start`/`stop`/`status` (127.0.0.1, scrubbed env, fresh master key, own process group). |
+| `gateway_cli.py` | The `gateway start`, `gateway stop` and `gateway status` commands. |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
 Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
@@ -39,6 +41,15 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 2. `Context.secret_store` opens a store: a native keyring backend, or the encrypted file (passphrase from `NOTOSTACK_SECRETS_PASSPHRASE` or a prompt).
 3. `set_secret` writes the value to the backend, then adds `{name, backend}` to the manifest under its lock.
 
+`gateway start`:
+
+1. `render_config` lists every catalog model with provider `litellm`. Local models point at Ollama (`laptop`) or llama-swap (`pc`). A free model gets `os.environ/NOTOSTACK_SECRET_<NAME>` if its secret is in the manifest, and is skipped otherwise. Claude tiers are an error.
+2. The secret values are read with `get_secret`. The store opens only if a model needs one.
+3. `config.yaml` (JSON) and a new 0600 `master.key` are written, and the proxy starts as `<venv>/bin/python <venv>/bin/litellm --host 127.0.0.1` in a new session with a scrubbed environment. `proxy.pid` records the pid and port.
+4. `start` polls `/health/liveliness` until it answers, the process exits (log tail reported, run files removed), or 120 s pass (stopped).
+
+`gateway stop` sends SIGTERM to the process group, then SIGKILL after 10 s, and removes `proxy.pid` and `master.key`. It signals only a pid that leads its own group and runs from our venv.
+
 `ledger record`:
 
 1. Arguments are parsed and the catalog is loaded.
@@ -56,9 +67,10 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 | `ledger.json.lock` | Lock file, left in place after use. |
 | `ledger.json.bad-<timestamp>` | Copy of a corrupt ledger. |
 | `providers.json` | Optional. Replaces the shipped provider list whole. Localhost URLs only. |
-| `manifest.json` | Manifest. Written by `secret set` and `secret delete`. |
+| `manifest.json` | Manifest. Written by `secret set`, `secret delete` and the gateway install and uninstall. |
 | `manifest.json.lock` | Manifest lock file, left in place. |
 | `secrets.cfg` | Encrypted secrets file, only when no native keychain is available. Removed with its last secret. |
+| `gateway/` | LiteLLM gateway: `venv/`, `lock.txt` (the lock used), `config.yaml`, `proxy.log`, and while running `proxy.pid` and `master.key` (0600). Removed whole by `gateway.uninstall`. |
 
 ## Exit codes
 

@@ -23,8 +23,8 @@ class RegistryParseTests(unittest.TestCase):
             (ToolSpec("fixture-tool", "9.9.9", "MIT", "https://example.invalid/LICENSE", True),),
         )
 
-    def test_shipped_registry_is_empty(self):
-        self.assertEqual(load_bundled_registry(), ())
+    def test_shipped_registry_has_only_verified_tools(self):
+        self.assertEqual([(s.tool, s.pinned_version) for s in load_bundled_registry()], [("litellm", "1.110.1")])
 
     def test_find_tool_returns_spec_or_none(self):
         specs = load_registry(json.dumps(_entry()))

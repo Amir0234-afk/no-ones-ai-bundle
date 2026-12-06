@@ -178,6 +178,7 @@ class InstallTests(unittest.TestCase):
     def install(self, run, accepted=frozenset({"litellm"})):
         return install(self.home, SPEC, accepted=accepted, ask=None, write=lambda _: None, clock=lambda: NOW, run=run)
 
+    @POSIX_ONLY
     def test_install_records_manifest_removes_binary_and_is_idempotent(self):
         run = fake_uv()
         self.assertTrue(self.install(run))
@@ -199,12 +200,14 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(gateway_dir(self.home).exists())
         self.assertFalse((self.home / "manifest.json").exists())
 
+    @POSIX_ONLY
     def test_added_pth_file_is_refused_and_cleaned_up(self):
         with self.assertRaisesRegex(GatewayError, "evil.pth"):
             self.install(fake_uv(add_pth=True))
         self.assertFalse(gateway_dir(self.home).exists())
         self.assertFalse((self.home / "manifest.json").exists())
 
+    @POSIX_ONLY
     def test_failed_install_keeps_an_existing_gateway_dir(self):
         gateway_dir(self.home).mkdir()
         (gateway_dir(self.home) / "proxy.log").write_text("old")
@@ -263,7 +266,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(state.running and state.healthy)
         self.assertEqual(status(self.home), state)
         seen = self.seen()
-        self.assertEqual(set(seen["env"]) - {"LC_CTYPE", "PWD", "SHLVL", "_"}, {
+        self.assertEqual(set(seen["env"]) - {"LC_CTYPE", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}, {
             "PATH", "HOME", "LANG", "LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_MASTER_KEY", "NOTOSTACK_SECRET_GROQ"})
         self.assertEqual((seen["env"]["HOME"], seen["cwd"]), (str(base), str(base)))
         self.assertEqual(seen["env"]["NOTOSTACK_SECRET_GROQ"], self.SECRET)

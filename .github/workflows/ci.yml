@@ -49,7 +49,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/wheel-venv/bin/notostack" version
           "$RUNNER_TEMP/wheel-venv/bin/notostack" doctor
-          "$RUNNER_TEMP/wheel-venv/bin/python" -c "from importlib.resources import files; d = files('notostack').joinpath('data'); missing = [n for n in ('tools.json', 'models.json', 'rules.json', 'providers.json', 'gateway/lock-linux-x86_64.txt', 'gateway/lock-macos-arm64.txt') if not d.joinpath(n).is_file()]; assert not missing, f'missing from installed wheel: {missing}'"
+          "$RUNNER_TEMP/wheel-venv/bin/python" -c "from importlib.resources import files; d = files('notostack').joinpath('data'); missing = [n for n in ('tools.json', 'models.json', 'rules.json', 'providers.json', 'shared_rules.md', 'gateway/lock-linux-x86_64.txt', 'gateway/lock-macos-arm64.txt') if not d.joinpath(n).is_file()]; assert not missing, f'missing from installed wheel: {missing}'"
 
   install:
     name: install (${{ matrix.os }}, ${{ matrix.shell }})
@@ -151,7 +151,9 @@ jobs:
         shell: bash
         run: |
           [ "$(uv --version | cut -d ' ' -f 2)" = "0.11.23" ] || { echo "unexpected uv version: $(uv --version)" >&2; exit 1; }
-          [ "$(notostack version)" = "0.1.0" ] || { echo "unexpected notostack version: $(notostack version)" >&2; exit 1; }
+          expected=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          [ -n "$expected" ] || { echo "no version in pyproject.toml" >&2; exit 1; }
+          [ "$(notostack version)" = "$expected" ] || { echo "unexpected notostack version: $(notostack version), expected $expected" >&2; exit 1; }
           notostack doctor
 
       - name: Verify versions and doctor (windows)
@@ -160,7 +162,9 @@ jobs:
           $uvVersion = (& uv --version).Split(' ')[1]
           if ($uvVersion -ne '0.11.23') { throw "unexpected uv version: $uvVersion" }
           $notostackVersion = (& notostack version).Trim()
-          if ($notostackVersion -ne '0.1.0') { throw "unexpected notostack version: $notostackVersion" }
+          $expected = [regex]::Match((Get-Content -LiteralPath pyproject.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          if (-not $expected) { throw 'no version in pyproject.toml' }
+          if ($notostackVersion -ne $expected) { throw "unexpected notostack version: $notostackVersion, expected $expected" }
           & notostack doctor
           if ($LASTEXITCODE -ne 0) { throw "notostack doctor exited $LASTEXITCODE" }
 

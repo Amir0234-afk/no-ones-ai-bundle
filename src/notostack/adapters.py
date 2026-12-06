@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -67,6 +67,17 @@ class Provider:
     api_key_file: str | None = None  # relative to <home>; read at every call
 
 
+def _is_inside_home(key_file: Any) -> bool:
+    # Both path flavours on every OS, so "C:\\x" and "..\\x" are refused on Linux too.
+    if not isinstance(key_file, str) or not key_file:
+        return False
+    for flavour in (PurePosixPath, PureWindowsPath):
+        path = flavour(key_file)
+        if path.anchor or ".." in path.parts:
+            return False
+    return True
+
+
 def _parse_provider(name: str, value: Any, source: str) -> Provider:
     if isinstance(value, str):
         value = {"base_url": value}
@@ -75,7 +86,7 @@ def _parse_provider(name: str, value: Any, source: str) -> Provider:
     url, key_file = value["base_url"], value.get("api_key_file")
     if not isinstance(url, str) or not is_loopback_url(url):
         raise ProviderConfigError(f"{source}: provider {name!r} must be an http(s) URL on localhost, got {url!r}")
-    if key_file is not None and (not isinstance(key_file, str) or not key_file or Path(key_file).is_absolute()):
+    if key_file is not None and not _is_inside_home(key_file):
         raise ProviderConfigError(f"{source}: provider {name!r} api_key_file must be a path relative to the home")
     return Provider(base_url=url.rstrip("/"), api_key_file=key_file)
 

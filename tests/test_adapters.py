@@ -138,10 +138,23 @@ class ProviderConfigTests(unittest.TestCase):
     def test_parse_rejects_bad_config(self):
         for text in ("[]", "not json", '{"x": 1}', '{"x": "http://192.168.1.5:11434"}', '{"x": {"api_key_file": "k"}}',
                      '{"x": {"base_url": "http://localhost:1", "extra": 1}}',
-                     '{"x": {"base_url": "http://localhost:1", "api_key_file": "/abs/key"}}',
                      '{"x": {"base_url": "http://localhost:1", "api_key_file": ""}}'):
             with self.subTest(text=text), self.assertRaises(ProviderConfigError):
                 parse_providers(text)
+
+    def test_key_file_must_stay_inside_home_on_every_os(self):
+        bad = ("/abs/key", "//server/share/key", "C:\\abs\\key", "C:/abs/key", "C:key", "\\abs\\key",
+               "\\\\server\\share\\key", "..", "../key", "a/../../key", "a\\..\\key", "..\\key")
+        for key_file in bad:
+            text = json.dumps({"x": {"base_url": "http://localhost:1", "api_key_file": key_file}})
+            with self.subTest(key_file=key_file), self.assertRaises(ProviderConfigError):
+                parse_providers(text)
+
+    def test_relative_key_files_are_accepted_on_every_os(self):
+        for key_file in ("key", "gateway/master.key", "gateway\\master.key", "a.b/c..d", "./key"):
+            text = json.dumps({"x": {"base_url": "http://localhost:1", "api_key_file": key_file}})
+            with self.subTest(key_file=key_file):
+                self.assertEqual(parse_providers(text)["x"].api_key_file, key_file)
 
     def test_parse_strips_trailing_slash(self):
         self.assertEqual(parse_providers('{"o": "http://localhost:1/v1/"}'), {"o": Provider("http://localhost:1/v1")})

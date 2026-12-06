@@ -27,7 +27,7 @@ if args == ["--version"]:
         handle.write("x")
     sys.stdout.write({version!r})
     sys.exit({version_exit!r})
-stdin = sys.stdin.read()
+stdin = sys.stdin.buffer.read().decode("utf-8")
 seen = {{"argv": args, "stdin": stdin, "env": dict(os.environ), "cwd": os.getcwd()}}
 with open(os.path.join(here, "seen.json"), "w") as handle:
     json.dump(seen, handle)

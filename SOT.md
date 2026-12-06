@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-07, v0.7.0 (Phase 1 item 8) built on local branch `phase1`, not yet committed. `origin/phase1` is at 7e8a4fc (v0.6.1 plus the docs sync). Not merged to `main`, no tag. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-07, v0.8.0 (Phase 1 item 9) built on local branch `phase1`, not yet committed. Items 1 to 8 are committed and pushed (`origin/phase1` at 074993d). Not merged to `main`, no tag. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -49,12 +49,13 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 | Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, committed on `phase1` (b002658). Wheel checked 2026-12-03, including a render from an installed wheel. One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
 | v0.6.1 fix release (not a roadmap item) | Fixes for CI failures on `origin/phase1` (DECISIONS cc to cj), committed as 391c291 and 898b2ed. **CI green, 14 of 14 jobs, on 898b2ed:** https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47693930427. It took 2 of the 3 allowed fix-and-push cycles. The first run, on 3b427b2 (run 47111909049), had 4 of 14 green. Verified on CI: unit tests (363) on Ubuntu, macOS and Windows with Python 3.10, 3.12 and 3.14; the built wheel and its data files; the install, reinstall and uninstall round trip with `install.sh` (Ubuntu, macOS) and `install.ps1` (Windows PowerShell 5.1 and pwsh); the real cryptfile test (Ubuntu, 3.12). Not verified: native keychains, LiteLLM running for real on macOS, the llama-swap (`pc`) profile, Claude Code on Windows and macOS. |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 item 8: Claude tier routing (`claude_adapter`, ledger `cost_usd` and `last_model`) | v0.7.0, built on `phase1`, not committed. Pinned to Claude Code 2.1.337 (DECISIONS ck, cq to da). Verified on Linux with 3 real calls (DECISIONS cy): the real adapter ran `haiku` (`claude-haiku-5-5`, 0.00049 USD list-price estimate) and the ledger recorded the model and cost; a stream-json call showed the hook firing on 2.1.337; a task routed to `qwen2.5:0.5b` through the real gateway answered and was recorded. A model mismatch and a real `is_error` result were proven with the stub only. Schema v2 and the answered-failure counting (DECISIONS db, dc) were added after the live proofs and are tested with stubs. macOS and Windows: stub tests only (CI result pending the push). |
-| Phase 1 remaining | Chat pack, wiring `install` and `uninstall`. RTK (DECISIONS bw) and code-review-graph (DECISIONS cb, confirmed by the owner 2026-12-06) were evaluated and rejected for V1. Neither produced a version. |
-| Phase 1 "Done when" | Condition proven on Linux 2026-12-07 (DECISIONS cy): a task routed to the local model returned a result and the ledger recorded it, and a Claude tier call logged the model that actually ran. Not yet proven on macOS or Windows (the gateway is unsupported on Windows). v1.0.0 and tags wait for the owner and for items 9 and 10. |
+| Phase 1 item 8: Claude tier routing (`claude_adapter`, ledger `cost_usd` and `last_model`) | v0.7.0, committed on `phase1` (7eb1ed4, with a test-stub fix in 074993d) and pushed. **CI green, 14 of 14 jobs:** https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47704140054 (1 of 3 fix cycles). Pinned to Claude Code 2.1.337 (DECISIONS ck, cq to da). Verified on Linux with 3 real calls (DECISIONS cy): the real adapter ran `haiku` (`claude-haiku-5-5`, 0.00049 USD list-price estimate) and the ledger recorded the model and cost; a stream-json call showed the hook firing on 2.1.337; a task routed to `qwen2.5:0.5b` through the real gateway answered and was recorded. A model mismatch and a real `is_error` result were proven with the stub only. Schema v2 and the answered-failure counting (DECISIONS db, dc) were added after the live proofs and are tested with stubs. macOS and Windows: stub `claude` tests only, green on CI. |
+| Phase 1 item 9: chat pack (`chat/README.md`, `chat/project-instructions.md`) | v0.8.0, built on `phase1`, not committed. Advice for claude.ai, advisory only, no product code (DECISIONS df to dh). States plainly that chat cannot read `CLAUDE.md` or run local tools, hooks or `notostack`. The model-choice table is checked against the router by a test, so it cannot drift from `rules.json`. The files are not package data and are not in the wheel. |
+| Phase 1 remaining | Wiring `install` and `uninstall` (item 10). RTK (DECISIONS bw) and code-review-graph (DECISIONS cb, confirmed by the owner 2026-12-06) were evaluated and rejected for V1. Neither produced a version. |
+| Phase 1 "Done when" | Condition proven on Linux 2026-12-07 (DECISIONS cy): a task routed to the local model returned a result and the ledger recorded it, and a Claude tier call logged the model that actually ran. Not yet proven on macOS or Windows (the gateway is unsupported on Windows). v1.0.0 and tags wait for the owner, for item 10, and for this run to be repeated on the final tree. |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 406 locally on Linux (2026-12-07, v0.7.0, `OK (skipped=5)`). CI has not run v0.7.0. The CI figures below are from run 47693930427 at 363 tests. Skips from the CI logs, identical across Python 3.10, 3.12 and 3.14: Ubuntu 4, macOS 5, Windows 23. A local Linux run without shellcheck skips 5, because the real `keyrings.cryptfile` test needs the `secrets` extra (it ran and passed in CI on Ubuntu, Python 3.12). The composition of each CI skip count was not itemised. The lock and concurrency tests run on all three OSes.
+Test count: 410 locally on Linux (2026-12-07, v0.8.0, `OK (skipped=5)`). CI has not run v0.8.0. The CI figures are from run 47704140054 (v0.7.0 plus the stub fix) at 406 tests. Skips from the CI logs, identical across Python 3.10, 3.12 and 3.14: Ubuntu 4, macOS 5, Windows 23. A local Linux run without shellcheck skips 5, because the real `keyrings.cryptfile` test needs the `secrets` extra (it ran and passed in CI on Ubuntu, Python 3.12). The composition of each CI skip count was not itemised. The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -194,10 +195,9 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### Phase 1: Core token stack (v1.0)
 
-Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0), the v0.6.1 CI fix release, Claude tier routing (v0.7.0, built, not committed).
+Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0), the v0.6.1 CI fix release, Claude tier routing (v0.7.0), chat pack (v0.8.0, built, not committed).
 
-Not done, in order (item numbers kept; items 6, RTK, and 7, code-review-graph, were evaluated and rejected for V1 on 2026-12-03, DECISIONS bw and cb, and produced no version; item 8 is built as v0.7.0):
-9. Chat pack (README and Project instructions, advisory only).
+Not done, in order (item numbers kept; items 6, RTK, and 7, code-review-graph, were evaluated and rejected for V1 on 2026-12-03, DECISIONS bw and cb, and produced no version; items 8 and 9 are built as v0.7.0 and v0.8.0):
 10. Wire `install` and `uninstall` (added by the owner 2026-12-03).
 
 Done when: a task routed to a local model returns a result, the ledger records it, and a Claude tier call logs the model that actually ran.
@@ -266,7 +266,6 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (items 1 to 5 committed as v0.2.0 to v0.6.0, then the v0.6.1 fix release):
-Item 8 (Claude tier routing, v0.7.0) is built and waits for the owner's "commit". Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb). O13 is closed (DECISIONS cm).
-9. Chat pack (README and Project instructions, advisory only).
+Phase 1 order, from section 7 (items 1 to 5 and 8 committed and pushed as v0.2.0 to v0.7.0, with the v0.6.1 fix release; item 9 built, item 10 not started):
+Items 8 (Claude tier routing, v0.7.0) and 9 (chat pack, v0.8.0; 9 waits for the owner's "commit") are built. Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb). O13 is closed (DECISIONS cm).
 10. Wire `install` and `uninstall`.

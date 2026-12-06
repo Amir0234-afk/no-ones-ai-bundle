@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: v0.7.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage, including the Claude tiers), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret` and `gateway` work. The hook and the shared rules are library functions until `notostack install` is wired up. `install` and `uninstall` are stubs.
+Status: v0.8.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage, including the Claude tiers), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret` and `gateway` work. The hook and the shared rules are library functions until `notostack install` is wired up. `install` and `uninstall` are stubs.
 
 ## Install
 
@@ -88,6 +88,10 @@ Exit codes for `run`: `0` success, `1` every attempt failed or nothing above the
 - `total_cost_usd` is Claude Code's **list-price estimate**, not what you were billed. Subscription use is not billed per call.
 - The child process gets only `PATH`, `HOME`, `TMPDIR` and `LANG=C.UTF-8` (and a few Windows names). Variables such as `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are not passed, so log in with `claude auth login`.
 - notostack was verified against Claude Code 2.1.337. With another version it warns and carries on.
+
+## Chat (claude.ai)
+
+The folder [`chat/`](chat/) has advice for claude.ai chat: a model-choice table and text to paste into a Project's instructions. It is advisory only. Chat cannot read `CLAUDE.md`, cannot run local tools, hooks or `notostack`, and cannot see your ledger, so nothing is routed or enforced there. The files are not part of the installed package.
 
 ## Secrets
 
@@ -183,6 +187,7 @@ uv run python -m unittest discover -s tests
 
 - Routing thresholds are untuned defaults, not measurements.
 - The ledger is local to one machine and one `<home>`. `notostack run` records each call automatically. Usage made outside `notostack run` is not seen unless passed to `ledger record`. A provider that omits `usage.total_tokens` is recorded with 0 tokens.
+- The chat pack is text only. Its model-choice table uses rough sizes (2,000 and 100,000 tokens) and the untuned thresholds of `rules.json`, and a test keeps it equal to the router's answer. It says nothing about plan limits, caching or how Projects store files, because those were not verified.
 - Claude tier calls: `cost_usd` is a list-price estimate, not billing. A failed Claude attempt is counted only when its output carried usage data (see Claude tiers); a call that returned nothing usable is not counted, even if tokens were spent. A model mismatch and a real `is_error` result were tested with a stub only. The adapter sends one message with no tools and waits up to 300 seconds. Login through `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the environment does not work, because the child environment is scrubbed (use `claude auth login`). On Windows the adapter also passes `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP`; whether that is enough for `claude` there is unverified, as is macOS Keychain access.
 - `run` sends one user message and waits up to 300 seconds. There is no streaming and no conversation history.
 - Header-reported remaining values are used until their reset time. Without a reset time they expire 60 seconds after they were recorded. `retry-after` blocks the model until it passes.

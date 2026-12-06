@@ -21,6 +21,8 @@
 | `shared_rules.py` | The shared rules file. `render` fills the template `data/shared_rules.md` (or `<home>/shared_rules.md`) from `rules.json`. `TARGETS` lists where copies go (the Claude Code `CLAUDE.md` block `routing`). `install`/`uninstall` write and remove the copies as marked blocks, tracked in the manifest `blocks`. |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
+`chat/` at the repository root is text only (README and Project instructions for claude.ai). It is not part of the package, and `tests/test_chat_pack.py` checks its model table against the router.
+
 Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
 
 ## Data flow

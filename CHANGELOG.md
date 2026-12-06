@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.0 - unreleased
+
+Phase 1 item 9: chat pack.
+
+Added:
+
+- `chat/README.md` and `chat/project-instructions.md`: advice for claude.ai chat. A model-choice table per task type (small and large task), habits that keep chats small, and text to paste into a Project's instructions. Advisory only. It says plainly that chat cannot read `CLAUDE.md`, cannot run local tools, hooks or `notostack`, and cannot see the ledger or any limit.
+- `tests/test_chat_pack.py` (not shipped): checks that the table equals what the router returns for each task type over the Claude tiers, so the pack cannot drift from `rules.json`, and that the pack makes the "cannot" statements.
+
+No product code changed. The files are not package data and are not in the wheel.
+
 ## v0.7.0 - unreleased
 
 Phase 1 item 8: Claude tier routing.

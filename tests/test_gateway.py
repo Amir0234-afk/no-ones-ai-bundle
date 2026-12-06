@@ -268,7 +268,8 @@ class LifecycleTests(unittest.TestCase):
         seen = self.seen()
         self.assertEqual(set(seen["env"]) - {"LC_CTYPE", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}, {
             "PATH", "HOME", "LANG", "LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_MASTER_KEY", "NOTOSTACK_SECRET_GROQ"})
-        self.assertEqual((seen["env"]["HOME"], seen["cwd"]), (str(base), str(base)))
+        self.assertEqual(seen["env"]["HOME"], str(base))
+        self.assertEqual(os.path.realpath(seen["cwd"]), os.path.realpath(base))
         self.assertEqual(seen["env"]["NOTOSTACK_SECRET_GROQ"], self.SECRET)
         self.assertEqual(seen["args"][-4:], ["--host", "127.0.0.1", "--port", str(self.port)])
         key_file = base / "master.key"

@@ -29,9 +29,15 @@ ACTUAL_MODEL_HEADER = "x-litellm-model-name"
 
 
 class AdapterError(Exception):
-    def __init__(self, message: str, headers: Mapping[str, str] | None = None) -> None:
+    """A failed attempt. `headers` is set when the provider answered. `completion` is set when usable
+    usage data came back with the failure (tokens, cost, model), so the runner counts the call."""
+
+    def __init__(
+        self, message: str, headers: Mapping[str, str] | None = None, completion: "Completion | None" = None
+    ) -> None:
         super().__init__(message)
         self.headers = headers
+        self.completion = completion
 
 
 class ProviderConfigError(ValueError):
@@ -44,6 +50,7 @@ class Completion:
     model: str
     tokens: int
     headers: Mapping[str, str] = field(default_factory=dict)
+    cost_usd: float = 0.0  # a list-price estimate when the provider reports one (the Claude tier), else 0
 
 
 Adapter = Callable[[str, str], Completion]
@@ -177,7 +184,10 @@ def openai_compatible(
 
 
 def build_adapters(home: Path) -> dict[str, Adapter]:
-    return {
+    from notostack.claude_adapter import claude_cli  # imported here: it needs this module's types
+
+    built = {
         name: openai_compatible(p.base_url, api_key_file=home / p.api_key_file if p.api_key_file else None)
         for name, p in load_providers(home).items()
     }
+    return {**built, "anthropic": claude_cli(home)}

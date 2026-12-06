@@ -13,7 +13,8 @@ from typing import Any
 from notostack.catalog import Model
 from notostack.fileio import atomic_write_text, file_lock
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2 adds cost_usd and last_model; version 1 is read and migrated in memory
+READABLE_VERSIONS = (1, SCHEMA_VERSION)
 LEDGER_FILENAME = "ledger.json"
 LOCK_SUFFIX = ".lock"
 LEDGER_INDENT = 2
@@ -35,6 +36,17 @@ class LedgerFormatError(ValueError):
     pass
 
 
+class LedgerTooNew(Exception):
+    """The ledger was written by a newer notostack. Never treated as corrupt: nothing is moved or written."""
+
+    def __init__(self, version: int) -> None:
+        super().__init__(
+            f"the ledger has schema_version {version}, newer than this notostack understands ({SCHEMA_VERSION}); "
+            "upgrade notostack. The file was not changed."
+        )
+        self.version = version
+
+
 class UnknownModel(ValueError):
     def __init__(self, model_id: str) -> None:
         super().__init__(f"unknown model {model_id!r}")
@@ -53,6 +65,8 @@ class Usage:
     observed_at: float | None = None
     blocked_until: float | None = None
     updated_at: float | None = None
+    cost_usd: float = 0.0  # list-price estimate (Claude tier), summed in the same window as requests
+    last_model: str | None = None  # the model that actually ran on the latest call
 
 
 @dataclass(frozen=True)
@@ -175,6 +189,12 @@ def _check_count(value: Any, name: str) -> int:
     return value
 
 
+def _check_cost(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError("cost_usd must be a non-negative finite number")
+    return float(value)
+
+
 def apply_record(
     ledger: Ledger,
     model_id: str,
@@ -183,13 +203,22 @@ def apply_record(
     now: float,
     headers: Mapping[str, Any] | None = None,
     window_seconds: int | None = None,
+    *,
+    cost_usd: float = 0.0,
+    actual_model: str | None = None,
 ) -> Ledger:
     requests = _check_count(requests, "requests")
     tokens = _check_count(tokens, "tokens")
+    cost_usd = _check_cost(cost_usd)
+    if actual_model is not None and (not isinstance(actual_model, str) or not actual_model):
+        raise ValueError("actual_model must be a non-empty string")
     usage = ledger.models.get(model_id, Usage())
     if _window_expired(usage, window_seconds, now):
-        usage = replace(usage, requests=0, tokens=0, window_start=now)
-    usage = replace(usage, requests=usage.requests + requests, tokens=usage.tokens + tokens, updated_at=now)
+        usage = replace(usage, requests=0, tokens=0, cost_usd=0.0, window_start=now)
+    usage = replace(
+        usage, requests=usage.requests + requests, tokens=usage.tokens + tokens, cost_usd=usage.cost_usd + cost_usd,
+        last_model=actual_model or usage.last_model, updated_at=now,
+    )
     if headers:
         usage = _apply_headers(usage, parse_headers(headers), now)
     return Ledger(models={**ledger.models, model_id: usage})
@@ -238,7 +267,11 @@ def dumps_ledger(ledger: Ledger) -> str:
 
 
 def _field_value(name: str, value: Any, kind: type) -> Any:
-    if value is None and name not in ("requests", "tokens"):
+    if name == "last_model":
+        if value is None or (isinstance(value, str) and value):
+            return value
+        raise LedgerFormatError("last_model must be a non-empty string or null")
+    if value is None and name not in ("requests", "tokens", "cost_usd"):
         return None
     if isinstance(value, bool):
         raise LedgerFormatError(f"{name} must be a number")
@@ -248,6 +281,8 @@ def _field_value(name: str, value: Any, kind: type) -> Any:
         return value
     if not isinstance(value, (int, float)) or not math.isfinite(value):
         raise LedgerFormatError(f"{name} must be a finite number")
+    if name == "cost_usd" and value < 0:
+        raise LedgerFormatError("cost_usd must not be negative")
     return float(value)
 
 
@@ -267,7 +302,10 @@ def loads_ledger(text: str) -> Ledger:
         document = json.loads(text)
     except json.JSONDecodeError as exc:
         raise LedgerFormatError(f"invalid JSON: {exc}") from exc
-    if not isinstance(document, dict) or document.get("schema_version") != SCHEMA_VERSION:
+    version = document.get("schema_version") if isinstance(document, dict) else None
+    if type(version) is int and version > SCHEMA_VERSION:
+        raise LedgerTooNew(version)
+    if type(version) is not int or version not in READABLE_VERSIONS:
         raise LedgerFormatError("unsupported or missing schema_version")
     models = document.get("models")
     if not isinstance(models, dict):
@@ -324,15 +362,26 @@ def record(
     now: float,
     headers: Mapping[str, Any] | None = None,
     warn: Warn = warn_stderr,
+    *,
+    cost_usd: float = 0.0,
+    actual_model: str | None = None,
 ) -> Ledger:
     model = next((item for item in catalog if item.id == model_id), None)
     if model is None:
         raise UnknownModel(model_id)
     _check_count(requests, "requests")
     _check_count(tokens, "tokens")
+    _check_cost(cost_usd)
     window_seconds = model.limits.window_seconds if model.limits else None
+    try:
+        _read_ledger(path)  # a newer ledger must be refused before the lock file is touched
+    except LedgerFormatError:
+        pass  # a corrupt ledger is handled under the lock
     with file_lock(path.with_name(path.name + LOCK_SUFFIX)):
         current = _load_for_write(path, now, warn)
-        updated = apply_record(current, model_id, requests, tokens, now, headers, window_seconds)
+        updated = apply_record(
+            current, model_id, requests, tokens, now, headers, window_seconds,
+            cost_usd=cost_usd, actual_model=actual_model,
+        )
         atomic_write_text(path, dumps_ledger(updated))
     return updated

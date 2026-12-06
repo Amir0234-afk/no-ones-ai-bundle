@@ -81,6 +81,14 @@ class RunHookTests(unittest.TestCase):
             Path(home, "rules.json").write_text("{broken")
             self.assertEqual(self.run_hook(json.dumps(event({})), Path(home)), (0, ""))
 
+    def test_a_newer_ledger_fails_open_and_is_not_touched(self):
+        with tempfile.TemporaryDirectory() as home:
+            ledger = Path(home, "ledger.json")
+            ledger.write_text(json.dumps({"schema_version": 3, "models": {}}), encoding="utf-8")
+            before = ledger.read_bytes()
+            self.assertEqual(self.run_hook(json.dumps(event({"prompt": "p"})), Path(home)), (0, ""))
+            self.assertEqual((ledger.read_bytes(), sorted(p.name for p in Path(home).iterdir())), (before, ["ledger.json"]))
+
     def test_writes_one_json_object(self):
         with tempfile.TemporaryDirectory() as home:
             code, out = self.run_hook(json.dumps(event({"prompt": "p"})), Path(home))

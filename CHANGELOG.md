@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.7.0 - unreleased
+
+Phase 1 item 8: Claude tier routing.
+
+Added:
+
+- `notostack.claude_adapter.claude_cli`: the adapter for the `anthropic` provider, so `run` can reach the `haiku`, `sonnet` and `opus` tiers. It runs `claude -p --model <id> --output-format json --no-session-persistence --restricted --tools "" --strict-mcp-config --disable-slash-commands` with the prompt on stdin (never inherited, so `claude` does not wait 3 seconds for stdin), in `<home>/claude`, with a scrubbed environment (`PATH`, `HOME`, `TMPDIR`, `LANG=C.UTF-8`, and a few names on Windows). `build_adapters` registers it. notostack makes no network call itself and never reads the user's login.
+- It reads the models that ran from `modelUsage`, the cost from `total_cost_usd` (a list-price estimate, not billing) and the text from `result`. A model other than the requested one gives a warning, and the model that ran is recorded. Empty or non-JSON output, a non-object result, `is_error`, a missing result, an empty `modelUsage`, a non-zero exit, a timeout and a missing `claude` are failed attempts and `run` escalates. A failed attempt that still returned usage data (a JSON object with a non-empty `modelUsage`, even with `is_error` true or a non-zero exit) is counted like any call the provider answered: one request, its tokens, cost and model. Nothing is recorded when no usable usage came back.
+- `CLAUDE_CODE_VERSION = "2.1.337"`. The adapter compares `claude --version` with it once and warns on a difference. It never blocks.
+- Ledger: per-model `cost_usd` (summed in the same window as requests) and `last_model` (the model that actually ran), written through `ledger.record`. `schema_version` is now 2. A version 1 ledger is read and migrated in memory (the new fields default) and saved as version 2 on the next write. A ledger with a newer version is an explicit error (`route`, `ledger show`, `ledger record`, `run`: exit 1, "upgrade notostack"), never quarantined and never written; the routing hook fails open. An older notostack still treats a version 2 ledger as corrupt and quarantines it, so do not downgrade.
+- `run` prints the model that ran and, when there is one, the cost. `run --json` has `cost_usd`.
+
+Changed:
+
+- `AdapterError` has an optional `completion` (usage that came back with a failure), which the runner records. `Completion` has `cost_usd` (default 0). `RunResult` has `cost_usd`. `ledger.record` and `apply_record` take keyword-only `cost_usd` and `actual_model`. `build_adapters` also returns the `anthropic` adapter.
+
+Verified: 3 real calls on Claude Code 2.1.337 on Linux (DECISIONS cy), including a stream-json call that shows the routing hook firing, and a local task through the real gateway to `qwen2.5:0.5b`. A model mismatch and a real `is_error` result were tested with a stub only.
+
 ## v0.6.1 - unreleased
 
 Fix release for CI failures found on `origin/phase1` (run 47111909049). Not a roadmap item.

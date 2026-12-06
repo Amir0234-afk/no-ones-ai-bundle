@@ -40,6 +40,7 @@ class RunResult:
     model_id: str
     actual_model: str
     tokens: int
+    cost_usd: float
     attempts: tuple[Attempt, ...]
 
 
@@ -82,18 +83,27 @@ def run_task(
                 raise AdapterError(f"no adapter for provider {model.provider!r}")
             completion = adapter(model.id, prompt)
         except AdapterError as exc:
-            if exc.headers is not None:
-                # The provider answered, so the request counts and its rate-limit headers apply.
-                record(ledger_path, catalog, model.id, 1, 0, clock(), exc.headers, warn)
+            answered = exc.completion
+            if exc.headers is not None or answered is not None:
+                # The provider answered, so the request counts and its rate-limit headers apply. Usage that
+                # came back with the failure (tokens, cost, the model that ran) is counted too.
+                record(
+                    ledger_path, catalog, model.id, 1, answered.tokens if answered else 0, clock(), exc.headers, warn,
+                    cost_usd=answered.cost_usd if answered else 0.0, actual_model=answered.model if answered else None,
+                )
             attempts.append(Attempt(decision.tier, model.id, str(exc)))
             warn(f"{model.id} ({decision.tier}) failed: {exc}")
             floor = next_tier(decision.tier)
             if floor is None:
                 break
             continue
-        record(ledger_path, catalog, model.id, 1, completion.tokens, clock(), completion.headers, warn)
+        record(
+            ledger_path, catalog, model.id, 1, completion.tokens, clock(), completion.headers, warn,
+            cost_usd=completion.cost_usd, actual_model=completion.model,
+        )
         attempts.append(Attempt(decision.tier, model.id, None))
         return RunResult(
-            completion.text, decision.tier, model.id, completion.model, completion.tokens, tuple(attempts)
+            completion.text, decision.tier, model.id, completion.model, completion.tokens, completion.cost_usd,
+            tuple(attempts),
         )
     raise TaskFailed(f"all {len(attempts)} attempts failed", tuple(attempts))

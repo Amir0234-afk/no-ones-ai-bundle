@@ -10,6 +10,7 @@ from notostack.catalog import TASK_TYPES, CatalogError, load_models, load_rules
 from notostack.ledger import (
     EMPTY_LEDGER,
     LEDGER_FILENAME,
+    LedgerTooNew,
     UnknownModel,
     dumps_ledger,
     load_ledger,
@@ -136,7 +137,7 @@ def run(args: argparse.Namespace, home: Path, now: float) -> int:
         if args.ledger_command == "show":
             return _show(args, home)
         return _record(args, home, now)
-    except (CatalogError, RouteError, OSError) as exc:
+    except (CatalogError, RouteError, LedgerTooNew, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE
 
@@ -169,7 +170,7 @@ def run_task_command(
             print(json.dumps({"error": "failed", "reason": exc.reason, "attempts": _attempts_json(exc.attempts)}))
         print(f"error: {exc.reason}", file=sys.stderr)
         return FAILURE_EXIT_CODE
-    except (CatalogError, ProviderConfigError, RouteError, OSError) as exc:
+    except (CatalogError, ProviderConfigError, RouteError, LedgerTooNew, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE
     if args.json:
@@ -178,6 +179,7 @@ def run_task_command(
             "model": result.model_id,
             "actual_model": result.actual_model,
             "tokens": result.tokens,
+            "cost_usd": result.cost_usd,
             "text": result.text,
             "attempts": _attempts_json(result.attempts),
         }
@@ -185,5 +187,7 @@ def run_task_command(
     else:
         print(result.text)
         summary = f"model: {result.model_id} ({result.tier}), ran as {result.actual_model}, {result.tokens} tokens"
+        if result.cost_usd > 0:
+            summary += f", ${result.cost_usd:.4f} (list-price estimate)"
         print(summary, file=sys.stderr)
     return 0

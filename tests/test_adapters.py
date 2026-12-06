@@ -177,7 +177,7 @@ class ProviderConfigTests(unittest.TestCase):
                 },
             )
             Path(home, "providers.json").write_text('{"gw": "http://localhost:4000/v1"}', encoding="utf-8")
-            self.assertEqual(list(build_adapters(Path(home))), ["gw"])
+            self.assertEqual(list(build_adapters(Path(home))), ["gw", "anthropic"])
 
 
 if __name__ == "__main__":

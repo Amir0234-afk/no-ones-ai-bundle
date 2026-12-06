@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: v0.6.1. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret` and `gateway` work. The hook and the shared rules are library functions until `notostack install` is wired up. `install` and `uninstall` are stubs.
+Status: v0.7.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage, including the Claude tiers), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret` and `gateway` work. The hook and the shared rules are library functions until `notostack install` is wired up. `install` and `uninstall` are stubs.
 
 ## Install
 
@@ -57,7 +57,7 @@ The shipped thresholds are untuned defaults:
 | refactor | up to 16000: haiku, else sonnet |
 | design | up to 64000: sonnet, else opus |
 
-The ledger is `<home>/ledger.json`. Per model it keeps request and token counters in a fixed window (the model's `window_seconds`), plus values reported by response headers. `x-ratelimit-remaining-requests`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` and `retry-after` are read, case-insensitively. Reset values may be `1s`, `6m0s`, `250ms` or plain seconds, and `retry-after` may be seconds or an HTTP date. Malformed values are ignored. `anthropic-ratelimit-*` headers are not read.
+The ledger is `<home>/ledger.json` (`schema_version` 2; a version 1 ledger is read and upgraded on the next write). Per model it keeps request, token and cost counters in a fixed window (the model's `window_seconds`), plus values reported by response headers. `x-ratelimit-remaining-requests`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` and `retry-after` are read, case-insensitively. Reset values may be `1s`, `6m0s`, `250ms` or plain seconds, and `retry-after` may be seconds or an HTTP date. Malformed values are ignored. `anthropic-ratelimit-*` headers are not read.
 
 ## Running a task
 
@@ -80,6 +80,14 @@ Example `<home>/models.json` for a local Ollama model (keep the Claude aliases i
 ```
 
 Exit codes for `run`: `0` success, `1` every attempt failed or nothing above the failed tier could take the task (also bad data files, lock timeout), `2` usage error or empty prompt, `3` no route at the first attempt.
+
+## Claude tiers
+
+`run` reaches the `haiku`, `sonnet` and `opus` tiers through the `claude` command (Claude Code) that is already installed and logged in on your machine. For each call it runs `claude -p --model <id> --output-format json` with the prompt on stdin, no tools, and none of your Claude Code settings, hooks, plugins, skills or MCP servers (`--restricted`), in an empty directory `<home>/claude`. notostack makes no network call itself and never reads your login. It reads the JSON result and records, in the ledger under the catalog model, the request, the input plus output tokens, the model that actually ran (`last_model`) and `total_cost_usd` (`cost_usd`). `run` prints both. If Claude Code ran a model other than the one requested, notostack warns and records the model that ran. If the result is not valid or reports an error, the attempt fails and `run` escalates one tier as usual. If the output still carried usage data (a JSON object whose `modelUsage` lists a model), the failed call is counted anyway, like any call the provider answered: one request, its tokens, cost and model. If nothing usable came back (no output, bad JSON, no `modelUsage`, or a non-zero exit without such JSON), nothing is recorded.
+
+- `total_cost_usd` is Claude Code's **list-price estimate**, not what you were billed. Subscription use is not billed per call.
+- The child process gets only `PATH`, `HOME`, `TMPDIR` and `LANG=C.UTF-8` (and a few Windows names). Variables such as `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are not passed, so log in with `claude auth login`.
+- notostack was verified against Claude Code 2.1.337. With another version it warns and carries on.
 
 ## Secrets
 
@@ -152,7 +160,7 @@ uv run python -m unittest discover -s tests
 - The `subagents` table and the 4-characters-per-token size estimate are untuned defaults.
 - The hook command records the absolute path of the Python that ran the install. If notostack moves, install again. A hook that fails to launch never exits 2 (Claude Code's block code): a missing module exits 1, and a missing Python has no exit status at all (tested). Claude Code's docs say such failures do not block unless the hook sets `onFailure: "block"`, which notostack never does. A launch failure inside a live Claude Code session was not tested.
 - Only `~/.claude` is used. A Claude Code config directory set elsewhere is not detected.
-- The hook was verified against Claude Code 2.1.337 only (one live call on Linux; the earlier proof was on 2.1.335). The 2.1.337 call showed the subagent running on the lowered model but not the hook event itself. Other Claude Code versions may behave differently. Claude Code itself was not run on macOS or Windows; the hook is unit-tested there.
+- The hook and the Claude tier adapter were verified against Claude Code 2.1.337 only, on Linux. A live stream-json call showed the hook firing on 2.1.337 and lowering a `sonnet` subagent to `haiku`; the earlier proof was on 2.1.335. Other Claude Code versions may behave differently, and the adapter only warns about them. Claude Code itself was not run on macOS or Windows; the hook and the adapter are tested there with a stub `claude` only.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
 - Consent accepted by `notostack consent` is not persisted yet. The gateway install records consent in its manifest entry. The other tools will do the same when `notostack install` is wired up.
@@ -175,7 +183,7 @@ uv run python -m unittest discover -s tests
 
 - Routing thresholds are untuned defaults, not measurements.
 - The ledger is local to one machine and one `<home>`. `notostack run` records each call automatically. Usage made outside `notostack run` is not seen unless passed to `ledger record`. A provider that omits `usage.total_tokens` is recorded with 0 tokens.
-- `run` has no adapter for the `anthropic` provider yet (Claude tier routing comes later), so a task that escalates to a Claude tier fails that attempt and moves on.
+- Claude tier calls: `cost_usd` is a list-price estimate, not billing. A failed Claude attempt is counted only when its output carried usage data (see Claude tiers); a call that returned nothing usable is not counted, even if tokens were spent. A model mismatch and a real `is_error` result were tested with a stub only. The adapter sends one message with no tools and waits up to 300 seconds. Login through `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the environment does not work, because the child environment is scrubbed (use `claude auth login`). On Windows the adapter also passes `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP`; whether that is enough for `claude` there is unverified, as is macOS Keychain access.
 - `run` sends one user message and waits up to 300 seconds. There is no streaming and no conversation history.
 - Header-reported remaining values are used until their reset time. Without a reset time they expire 60 seconds after they were recorded. `retry-after` blocks the model until it passes.
 - Windows are fixed, not sliding. A per-window request or token limit without `window_seconds` is rejected. A model with no limits and no header data is treated as unlimited.
@@ -183,6 +191,7 @@ uv run python -m unittest discover -s tests
 - A corrupt ledger makes `route` and `ledger show` warn and use an empty ledger without touching the file. `ledger record` copies it to `ledger.json.bad-<timestamp>`, warns, and starts a fresh ledger.
 - Writes are atomic (temp file plus `os.replace`, retried up to 5 times on `PermissionError`, which Windows raises when another process has the file open). Concurrent `ledger record` calls are serialized by an OS lock on `ledger.json.lock` (`flock` on Unix, `msvcrt.locking` on Windows) with a 10 second timeout. Readers take no lock. The lock file is left in place. The lock and concurrency tests pass on Windows, macOS and Linux CI. Deleting a held lock file on Windows is not tested.
 - `ledger record` rejects a model id that is not in the catalog (exit 2) and writes nothing.
+- A ledger with a `schema_version` newer than this notostack knows (written by a later version) is never treated as corrupt: `route`, `ledger show`, `ledger record` and `run` exit 1 with "upgrade notostack" and change nothing. The routing hook fails open in that case. An older notostack (before v0.7.0) still sees a version 2 ledger as corrupt and moves it aside, so do not run an older version against it.
 - Do not delete `ledger.json.lock` while a `ledger record` is running. On POSIX that breaks mutual exclusion: a second writer locks the new file and both run at once.
 
 ## Security

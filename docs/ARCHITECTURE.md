@@ -6,10 +6,11 @@
 |---|---|
 | `catalog.py` | Loads and validates `models.json` and `rules.json` (shipped or override), including the `subagents` table (`load_subagents`). Defines tiers, `CLAUDE_TIERS`, task types, `Model`, `Rule`, `CatalogError`. |
 | `fileio.py` | `file_lock` (OS lock on a sidecar file), `atomic_write_text`, `replace_with_retry`, `LockTimeout`. |
-| `ledger.py` | Ledger types, `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
+| `ledger.py` | Ledger types (schema 2: `cost_usd`, `last_model`; `LedgerTooNew` for a newer file), `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure: no I/O. |
 | `adapters.py` | Provider adapters. An adapter is a callable `(model_id, prompt) -> Completion`. It raises `AdapterError`, which carries the response headers when the provider answered and `None` when nothing answered. `openai_compatible(base_url, api_key_file=None)` serves Ollama and the LiteLLM gateway. It sends a Bearer key read from the file on each call, and reports the actual model from `x-litellm-model-name`. `load_providers` reads `providers.json` and accepts localhost URLs only, and a key file only as a plain relative path inside the home (no root, drive or `..`, in POSIX or Windows spelling, on every OS). `local_opener` ignores environment proxies and redirects. |
-| `runner.py` | `run_task`: route, call the adapter, record in the ledger, escalate with `next_tier` on failure, at most `DEFAULT_MAX_ATTEMPTS` (3) calls. `TaskFailed`, `RunResult`, `Attempt`. |
+| `claude_adapter.py` | The Claude tier adapter, `claude_cli(home)`, registered by `build_adapters` for the provider `anthropic`. Runs `claude -p` with the prompt on stdin, no tools and a scrubbed environment in `<home>/claude`. `parse_result` turns the JSON into a `Completion` (models from `modelUsage`, cost from `total_cost_usd`) or raises `AdapterError`. Warns on a model mismatch and on a `claude` version other than `CLAUDE_CODE_VERSION`. A failure that still carried usage is raised with `AdapterError.completion`, so the runner counts it. |
+| `runner.py` | `run_task`: route, call the adapter, record in the ledger (requests, tokens, cost and the model that ran), escalate with `next_tier` on failure, at most `DEFAULT_MAX_ATTEMPTS` (3) calls. `TaskFailed`, `RunResult`, `Attempt`. |
 | `routing_cli.py` | The `route`, `ledger` and `run` argparse commands and their exit-code handling. |
 | `secretstore.py` | Secrets. `select_backend` picks the highest-priority native `keyring.backends.*` backend (never fail, null, chainer or plaintext), else `open_file_backend` (`keyrings.cryptfile` at `<home>/secrets.cfg`). `set_secret`, `get_secret`, `delete_secret`, `list_secrets`. Imports `keyring` only inside functions. |
 | `secrets_cli.py` | The `secret set`, `secret delete` and `secret list` commands. |
@@ -35,7 +36,7 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 
 1. `cli.main` parses arguments. The prompt comes from the argument or stdin (`-`).
 2. `runner.run_task` loads the catalog and rules, then for each attempt: loads the ledger, calls `router.route` with the current tier floor, and looks up the adapter for the model's provider (`Context.adapters`, by default `adapters.build_adapters`).
-3. On success it calls `ledger.record` with 1 request, the reported tokens and the response headers, and returns.
+3. On success it calls `ledger.record` with 1 request, the reported tokens, the response headers, the cost (Claude tiers) and the model that actually ran, and returns.
 4. On `AdapterError` it records 1 request and the headers only if the provider answered, then sets the floor to `next_tier(tier)` and routes again. It stops after 3 attempts, after a failure at the top tier, or when nothing above the floor routes (`TaskFailed`, exit 1). `NoRoute` on the first attempt exits 3.
 
 `secret set NAME`:
@@ -79,6 +80,7 @@ Subagent hook (`PreToolUse` on `Agent`):
 | `manifest.json` | Manifest. Written by `secret set`, `secret delete` and the gateway install and uninstall. |
 | `manifest.json.lock` | Manifest lock file, left in place. |
 | `secrets.cfg` | Encrypted secrets file, only when no native keychain is available. Removed with its last secret. |
+| `claude/` | Empty working directory of the Claude adapter's `claude -p` child. |
 | `gateway/` | LiteLLM gateway: `venv/`, `lock.txt` (the lock used), `config.yaml`, `proxy.log`, and while running `proxy.pid` and `master.key` (0600). Removed whole by `gateway.uninstall`. |
 
 ## Exit codes

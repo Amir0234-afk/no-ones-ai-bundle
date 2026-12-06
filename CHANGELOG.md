@@ -7,7 +7,8 @@ Fix release for CI failures found on `origin/phase1` (run 47111909049). Not a ro
 Fixed:
 
 - A provider's `api_key_file` must be a plain relative path inside the home. It is now refused on every OS if it is absolute, has a drive or root, or has a `..` part, in POSIX or Windows spelling. Before, `/abs/key` and `..` were accepted on Windows, where `Path("/abs/key").is_absolute()` is False.
-- Tests: the three gateway install tests skip on Windows (the gateway is unsupported there, O12). The scrubbed-environment test allows `__CF_USER_TEXT_ENCODING`, which macOS is assumed to add to every process (to be confirmed by CI on macOS).
+- Tests: the three gateway install tests skip on Windows (the gateway is unsupported there, O12). The scrubbed-environment test allows `__CF_USER_TEXT_ENCODING`, which macOS adds to every process it starts (confirmed on macOS CI).
+- Pushed to `origin/phase1` (not merged to `main`, no tag). CI is green on all 14 jobs, run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47693930427, after 2 fix cycles. The macOS cwd test compares resolved paths, because `/var` is a symlink to `/private/var` there. The macOS assumption was confirmed.
 - CI: the `install` job reads the expected version from `pyproject.toml` instead of a hard-coded `0.1.0`. The wheel check now also asserts `shared_rules.md`.
 
 ## v0.6.0 - unreleased

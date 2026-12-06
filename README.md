@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: v0.3.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage) and keyring secrets. `version`, `doctor`, `consent`, `route`, `ledger`, `run` and `secret` work. `install` and `uninstall` are stubs.
+Status: v0.6.1. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret` and `gateway` work. The hook and the shared rules are library functions until `notostack install` is wired up. `install` and `uninstall` are stubs.
 
 ## Install
 
@@ -152,12 +152,12 @@ uv run python -m unittest discover -s tests
 - The `subagents` table and the 4-characters-per-token size estimate are untuned defaults.
 - The hook command records the absolute path of the Python that ran the install. If notostack moves, install again. A hook that fails to launch never exits 2 (Claude Code's block code): a missing module exits 1, and a missing Python has no exit status at all (tested). Claude Code's docs say such failures do not block unless the hook sets `onFailure: "block"`, which notostack never does. A launch failure inside a live Claude Code session was not tested.
 - Only `~/.claude` is used. A Claude Code config directory set elsewhere is not detected.
-- The hook was proven live once on Linux with Claude Code 2.1.335. macOS and Windows are tested with unit tests only.
+- The hook was verified against Claude Code 2.1.337 only (one live call on Linux; the earlier proof was on 2.1.335). The 2.1.337 call showed the subagent running on the lowered model but not the hook event itself. Other Claude Code versions may behave differently. Claude Code itself was not run on macOS or Windows; the hook is unit-tested there.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
 - Consent accepted by `notostack consent` is not persisted yet. The gateway install records consent in its manifest entry. The other tools will do the same when `notostack install` is wired up.
 - Planned shape: `notostack install --accept-license TOOL`, repeatable. The consent library already takes a set of accepted tool names. `install` is not wired yet.
-- The tool registry lists one tool, `litellm` 1.110.1. The CI wheel job checks that `tools.json`, `models.json`, `rules.json` and `providers.json` are in the installed wheel. It does not check the gateway lock files yet.
+- The tool registry lists one tool, `litellm` 1.110.1. The CI wheel job checks that `tools.json`, `models.json`, `rules.json` and `providers.json` are in the installed wheel. It also checks `shared_rules.md` and both gateway lock files.
 - `notostack doctor` reads the environment only, with no writes and no network. Its probes are `uv --version` and `node --version`, and only when a registered tool needs Node.
 - The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. `secret set` and `secret delete` write the `secrets` list. The gateway install and uninstall functions write the `litellm` tool entry. There is no CLI for them until item 10.
 - `install.sh` and `install.ps1` install notostack without the `secrets` extra. Add it with the `uv tool install` line in Secrets.
@@ -166,7 +166,7 @@ uv run python -m unittest discover -s tests
 - Secrets stored in a native keychain are tested with a fake backend only. The real encrypted-file backend has an optional test that runs when the extra is installed.
 
 - The gateway runs on Linux x86_64 and macOS arm64 only. It is not supported on Windows, a deliberate exception to "works on Windows, macOS and Linux": LiteLLM needs `pywin32` there, which installs a `.pth` file, and the install refuses `.pth` files. This will be revisited only if a Windows lock can be built and tested in CI, and then only `pywin32.pth` would be allowed, matched by its exact hash. Linux arm64 and Intel macOS have no lock. `gateway start`, `stop` and `status` are POSIX-only.
-- The gateway was run against a real Ollama on Linux only. macOS and the `pc` profile (llama-swap) are tested with a stub proxy only.
+- The gateway was run against a real Ollama on Linux only. macOS and the `pc` profile (llama-swap) are tested with a stub proxy only. CI runs the full suite on Ubuntu, macOS and Windows, and the install round trip on all three.
 - The gateway port is fixed at 4000 and the llama-swap address at `127.0.0.1:8080`.
 - The gateway venv uses Python 3.12, which uv downloads if it is missing. The install needs network access to PyPI. Every wheel is checked against its pinned hash.
 - `config.yaml` is JSON, which YAML readers accept. It is regenerated on every start, so edits to it are lost.

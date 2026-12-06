@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-03, v0.3.0 (Phase 1 item 2) on local branch `phase1`, not yet committed. v0.2.0 committed locally as b0b2490 (not pushed, not tagged). Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-07, v0.6.1 on local branch `phase1`, pushed to `origin/phase1` (HEAD 898b2ed). Not merged to `main`, no tag. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -42,17 +42,18 @@ Goal: one cross-platform installer that cuts AI coding token use across Claude C
 |---|---|
 | Phase 0: Foundation | Released as v0.1.0. Green on CI across Linux, Windows, macOS. |
 | Phase 1 step 1: router, ledger, `route` and `ledger` CLI | Released as v0.1.0. |
-| Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, committed locally on `phase1` (b0b2490). Not pushed. Verified on Linux. Wheel checked 2026-12-03: `providers.json`, `models.json`, `rules.json`, `tools.json` present. Windows and macOS not run yet (CI runs only after a push). |
-| Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, committed locally on `phase1` (aa170a6), CI changes in f57ea82. Not pushed. Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). Native keychains on Windows, macOS and Linux not exercised. |
-| Phase 1 item 3: LiteLLM gateway (`gateway`, `gateway` CLI, hash locks) | v0.4.0, committed locally on `phase1` (ec5d10e). Not pushed. Wheel checked 2026-12-03: both locks present. Verified on Linux x86_64 on 2026-12-03. A real install into a home path with a space, `gateway start --profile laptop`, then `run` through the gateway to Ollama `qwen2.5:0.5b`: answered, ledger recorded, actual model from the header. Then `stop` (no strays) and `uninstall` (dir and manifest entry gone). macOS arm64 lock resolved and scanned but not run. Not supported on Windows, a named exception to principle 7 (O12). |
-| Phase 1 item 4: hooks and CLAUDE.md fallback (`hook_handler`, `claude_hooks`, `subagents` table) | v0.5.0, committed locally on `phase1` (93a23af), CI commit f35a006. Not pushed. O10 verified 2026-12-03 on Claude Code 2.1.335. The install and uninstall round trip was verified in a throwaway home: byte-identical, and correct after a real Claude Code rewrite. Proven live once (DECISIONS be). Library functions only; CLI in item 10. |
-| Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, committed locally on `phase1` (b002658). Not pushed. Wheel checked 2026-12-03, including a render from an installed wheel. One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
+| Phase 1 item 1: automatic ledger recording (`run`, `runner`, `adapters`) | v0.2.0, committed on `phase1` (b0b2490). Verified on Linux. Wheel checked 2026-12-03: `providers.json`, `models.json`, `rules.json`, `tools.json` present. Windows and macOS: unit tests green on CI (see the v0.6.1 row). |
+| Phase 1 item 2: keyring secrets (`secretstore`, `secret` CLI, `notostack[secrets]` extra) | v0.3.0, committed on `phase1` (aa170a6), CI changes in f57ea82. Verified on Linux with a fake backend and with the real `keyrings.cryptfile` (Python 3.14). The real encrypted-file test also ran on Ubuntu CI (Python 3.12). Native keychains on Windows, macOS and Linux not exercised. |
+| Phase 1 item 3: LiteLLM gateway (`gateway`, `gateway` CLI, hash locks) | v0.4.0, committed on `phase1` (ec5d10e). Wheel checked 2026-12-03: both locks present. Verified on Linux x86_64 on 2026-12-03. A real install into a home path with a space, `gateway start --profile laptop`, then `run` through the gateway to Ollama `qwen2.5:0.5b`: answered, ledger recorded, actual model from the header. Then `stop` (no strays) and `uninstall` (dir and manifest entry gone). macOS arm64 lock resolved and scanned but LiteLLM never ran there; the macOS CI lifecycle test uses a fake proxy. Not supported on Windows, a named exception to principle 7 (O12). |
+| Phase 1 item 4: hooks and CLAUDE.md fallback (`hook_handler`, `claude_hooks`, `subagents` table) | v0.5.0, committed on `phase1` (93a23af), CI commit f35a006. O10 verified 2026-12-03 on Claude Code 2.1.335; baseline moved to 2.1.337 on 2026-12-07 (DECISIONS ck). The install and uninstall round trip was verified in a throwaway home: byte-identical, and correct after a real Claude Code rewrite. Proven live once on 2.1.335 (DECISIONS be) and re-run once on 2.1.337, where the model was lowered but the hook firing was not shown directly (ck). Library functions only; CLI in item 10. |
+| Phase 1 item 5: shared rules file (`shared_rules`, `data/shared_rules.md`) | v0.6.0, committed on `phase1` (b002658). Wheel checked 2026-12-03, including a render from an installed wheel. One target (Claude Code `CLAUDE.md` block). Renders the same text as v0.5.0 (compared byte for byte). Verified on Linux with tests: idempotent, byte-identical round trip. |
+| v0.6.1 fix release (not a roadmap item) | Fixes for CI failures on `origin/phase1` (DECISIONS cc to cj), committed as 391c291 and 898b2ed. **CI green, 14 of 14 jobs, on 898b2ed:** https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47693930427. It took 2 of the 3 allowed fix-and-push cycles. The first run, on 3b427b2 (run 47111909049), had 4 of 14 green. Verified on CI: unit tests (363) on Ubuntu, macOS and Windows with Python 3.10, 3.12 and 3.14; the built wheel and its data files; the install, reinstall and uninstall round trip with `install.sh` (Ubuntu, macOS) and `install.ps1` (Windows PowerShell 5.1 and pwsh); the real cryptfile test (Ubuntu, 3.12). Not verified: native keychains, LiteLLM running for real on macOS, the llama-swap (`pc`) profile, Claude Code on Windows and macOS. |
 | Release | 2026-12-03. Repo public. `v0.1.0` is an annotated tag on merge commit 92dc02d. CI on `main` at 92dc02d: 14 of 14 jobs green (test on 3 OS x Python 3.10, 3.12, 3.14; wheel; install on ubuntu, macos, Windows PowerShell 5.1 and pwsh), run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999590875. The tag run is https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/46999776025 (green). Not published to PyPI. |
-| Phase 1 remaining | Claude tier routing (v0.7.0), chat pack, wiring `install` and `uninstall`. RTK (DECISIONS bw) and code-review-graph (DECISIONS cb, pending owner confirmation) were evaluated and rejected for V1. |
-| Phase 1 "Done when" | Not met. `notostack run` now records every call. Still missing: a Claude tier call that logs the model that actually ran (item 8), and a manual run on a local model. |
+| Phase 1 remaining | Claude tier routing (v0.7.0), chat pack, wiring `install` and `uninstall`. RTK (DECISIONS bw) and code-review-graph (DECISIONS cb, confirmed by the owner 2026-12-06) were evaluated and rejected for V1. Neither produced a version. |
+| Phase 1 "Done when" | Not met. `notostack run` records every call to a local model (proven on Linux with Ollama through the gateway). Still missing: a Claude tier call that logs the model that actually ran (item 8). |
 | Phase 2 | Does not exist. "Phase 1.x: Expansion" is post-V1. |
 
-Test count: 361, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus the real `keyrings.cryptfile` test, which runs only with the `secrets` extra and passed when run with it). The v0.1.0 CI figures below are for 250 tests. Skips depend on the OS: 4 locally on Linux without shellcheck (3 PowerShell, 1 shellcheck), 3 on ubuntu CI (PowerShell), 4 on macOS CI (PowerShell, shellcheck), 10 on Windows CI (9 POSIX installer tests and the chmod-based exit-1 test). The lock and concurrency tests run on all three OSes.
+Test count: 363 (CI run 47693930427 and locally on Linux, 2026-12-07). Skips from the CI logs, identical across Python 3.10, 3.12 and 3.14: Ubuntu 4, macOS 5, Windows 23. A local Linux run without shellcheck skips 5, because the real `keyrings.cryptfile` test needs the `secrets` extra (it ran and passed in CI on Ubuntu, Python 3.12). The composition of each CI skip count was not itemised. The lock and concurrency tests run on all three OSes.
 
 ## 4. Stack and pins
 
@@ -66,7 +67,7 @@ Test count: 361, run 2026-12-03 (`OK (skipped=5)` on Linux: the 4 OS skips plus 
 | Gateway (V1) | LiteLLM 1.110.1 (MIT) `[proxy]`, own venv at `<home>/gateway/venv` (Python 3.12), installed `--no-deps --require-hashes` from shipped locks (Linux x86_64, macOS arm64; 118 packages). Without `litellm-enterprise` and without the `litellm-gateway` binary. `semver` 3.1.3 security exception. DECISIONS af to as. | Mature, OpenAI-compatible. Others after V1. |
 | Local inference (V1) | Ollama (laptop, 11434), llama-swap (PC) | Both machines in use. |
 | Secrets | `keyring==25.7.0` (MIT), fallback `keyrings.cryptfile==1.3.9` (MIT) at `<home>/secrets.cfg`. Optional extra `notostack[secrets]`, 19 exact pins. Verified 2026-12-03 (DECISIONS v to x). Extras pins use releases at least 14 days old unless a published security fix requires newer (DECISIONS ae). | Native keychain where it exists. Never a plaintext backend. |
-| Claude tier routing | `claude -p --model <tier> --output-format json`. Was sequenced "after the graph layer", which was rejected for V1 (O13). | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`. |
+| Claude tier routing | `claude -p --model <tier> --output-format json`, pinned to Claude Code 2.1.337 (DECISIONS ck). It was sequenced after the graph layer; the graph was rejected for V1 and item 8 goes ahead without it (O13 closed, DECISIONS cm). | Per-call subagent model selection is unreliable. Log actual model and `total_cost_usd`, warn on a model mismatch and on a version mismatch. |
 | Enforcement | One `PreToolUse` hook group in user-scope `~/.claude/settings.json`, managed by exact match (manifest `hooks`), plus a CLAUDE.md marked block generated from `rules.json` (DECISIONS au to bf). | Hooks are stronger. CLAUDE.md covers sessions where hooks are off. The plugin route was rejected (leftovers, no byte-identical round trip). |
 | Shared rules | One template `data/shared_rules.md` filled from `rules.json` by `shared_rules.render`, copied as a marked block into each target. One target in V1: the Claude Code `CLAUDE.md` block. Symlinks after V1. DECISIONS bg to bk. | Simpler first. One generator, so the advice cannot drift. |
 | Delegation | CLI first. Sub-agents with own context before V1.x. | Simplest working path first. |
@@ -191,7 +192,7 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### Phase 1: Core token stack (v1.0)
 
-Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0).
+Done: `notostack route`, the escalation ladder, the quota ledger, automatic ledger recording (`notostack run`, v0.2.0), keyring secrets (v0.3.0), LiteLLM gateway (v0.4.0, Linux x86_64 and macOS arm64), subagent hook and CLAUDE.md advice (v0.5.0), shared rules file (v0.6.0), then the v0.6.1 CI fix release.
 
 Not done, in order (item numbers kept; items 6, RTK, and 7, code-review-graph, were evaluated and rejected for V1 on 2026-12-03, DECISIONS bw and cb, and produced no version):
 8. Claude tier routing (v0.7.0).
@@ -206,7 +207,7 @@ Codex CLI integration, CLI-Anything skill, output-prose layer (Caveman, Ponytail
 
 ## 8. Open items
 
-Closed items (O1 to O4, O6, O7, O10, O11) are recorded in DECISIONS.md and section 10.
+Closed items (O1 to O4, O6, O7, O10, O11, O13) are recorded in DECISIONS.md and section 10.
 
 | ID | Item | Owner | Trigger |
 |---|---|---|---|
@@ -216,11 +217,10 @@ Closed items (O1 to O4, O6, O7, O10, O11) are recorded in DECISIONS.md and secti
 | O8 | Accepted, not extracted. `registry.py` and `manifest.py` raise different exception classes and use different messages. Reason in DECISIONS.md. | Owner | Revisit if a third validator appears. |
 | O9 | context-mode ELv2 licence review. The RTK part is closed: RTK was reviewed (DECISIONS bm to bt) and then rejected for V1 (bw). | Owner | Before context-mode joins any phase. |
 | O12 | Gateway on Windows. Decided 2026-12-03: unsupported for now, a named exception to principle 7. LiteLLM needs `pywin32` 312 there (through `mcp`), which installs `pywin32.pth` (`import pywin32_bootstrap`), and the no-`.pth` rule refuses it. Does not block other items. | Owner | Revisit after item 10, and only if a Windows lock can be built and tested on `windows-latest` CI. If revisited, the only allowed `.pth` is `pywin32.pth`, matched by exact content hash against the pinned wheel. No blanket `.pth` allowance. |
-| O13 | Item 8 sequencing. ROADMAP said Claude tier routing starts "after the graph layer is in place" (the graph would reduce the unreliability of subagent memory). The graph layer was rejected for V1 (DECISIONS cb). Does item 8 go ahead without it, or need a different precondition? | Owner | Before item 8 starts. |
 
 ## 9. Known conflicts in the source docs
 
-None known. Rechecked 2026-12-03 after the v0.6.0 doc updates (SOT, ROADMAP, DECISIONS, README, ARCHITECTURE, CHANGELOG agree on the shared rules file, the hook, the gateway, `run`, secrets, versioning and item order). Decision (p) said the gateway would need no code change. That was wrong (it needs a key header). Decision an records the correction. Earlier check against SOT.md: ROADMAP.md, DECISIONS.md, CHANGELOG.md and AUDIT_REPORT.md agree. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced with "Released 2026-12-03, tagged v0.1.0 on 92dc02d." in the same commit as this change.
+None known. Rechecked 2026-12-07 against README, ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG and CONTRIBUTING after the stale-status fixes (the v0.3.0 status lines, the "not pushed" notes, the open O13 and "pending owner confirmation" for code-review-graph). Decision (p) said the gateway would need no code change. That was wrong (it needs a key header). Decision an records the correction. The stale "not yet tagged" note in the CHANGELOG v0.1.0 entry was replaced earlier.
 
 ## 10. Audit status (2026-12-03)
 
@@ -251,6 +251,8 @@ Public scrub (O6), 2026-12-03:
 - Do not add dependencies. Pin exact versions. Extras pins: releases at least 14 days old unless a published security fix requires newer (owner, 2026-12-03). Exception: `keyring` and `keyrings.cryptfile` as a pinned optional extra (item 2), never imported by the core at import time.
 - Phase 1 sequencing (owner, 2026-12-03): work on local branch `phase1`. Finish one item (tests, docs, version bump), report, and wait for the owner's "commit" before starting the next.
 - Do not touch `.github/`, ROADMAP.md or DECISIONS.md unless asked.
+- Pushes (owner, 2026-12-06): push only the branch `phase1`, after scanning the new commits for local paths, usernames, hostnames, emails, secrets and confidential names. Never push `main` or tags, never merge, never force-push, never re-run or trigger workflows. Reading CI with `gh run list` and `gh run view` is allowed. At most 3 fix-and-push cycles per item, then stop and report.
+- Claude Code is pinned at 2.1.337 (DECISIONS ck). The adapter warns on any other version and never blocks.
 - Never put local paths, secrets or confidential project names in committed files.
 - Do not invent roadmap items. A new phase needs the owner's decision recorded in DECISIONS.md.
 
@@ -263,7 +265,7 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (items 1 to 4 committed as v0.2.0 to v0.5.0; item 5 committed as v0.6.0):
-8. Claude tier routing (v0.7.0). Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb; item 7 pending owner confirmation). O13 first.
+Phase 1 order, from section 7 (items 1 to 5 committed as v0.2.0 to v0.6.0, then the v0.6.1 fix release):
+8. Claude tier routing (v0.7.0), pinned to Claude Code 2.1.337. Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb). O13 is closed (DECISIONS cm).
 9. Chat pack (README and Project instructions, advisory only).
 10. Wire `install` and `uninstall`.

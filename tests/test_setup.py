@@ -55,6 +55,10 @@ class FakeBackend:
         del self.data[(service, username)]
 
 
+# These tests are about the gateway being offered or skipped; on Windows it is never offered (DECISIONS O12).
+OFFERS_GATEWAY = mock.patch("notostack.setup_cli.GATEWAY_SUPPORTED", True)
+
+
 class Sandbox(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -363,6 +367,7 @@ class EdgeTests(Sandbox):
         self.assertEqual((code, self.snapshot()), (1, before))
         self.assertIn("error", err)
 
+    @OFFERS_GATEWAY
     def test_a_registry_without_the_gateway_is_an_error_after_the_other_steps(self):
         context = self.context(tty=True, answers=("y", "y", "y"))
         context = Context(**{**context.__dict__, "registry": lambda: ()})
@@ -391,6 +396,7 @@ class DryRunTests(Sandbox):
 
 
 class InteractiveTests(Sandbox):
+    @OFFERS_GATEWAY
     def test_each_item_is_asked_one_at_a_time(self):
         self.settings.write_bytes(REAL_SHAPE.encode("utf-8"))
         code, out, _ = self.run_cli("install", tty=True, answers=("y", "n", "n"))
@@ -400,6 +406,7 @@ class InteractiveTests(Sandbox):
         self.assertFalse(self.rules.exists())
         self.assertEqual((read_manifest(self.home).blocks, self.uv.calls), ((), []))
 
+    @OFFERS_GATEWAY
     def test_an_up_to_date_item_is_neither_asked_nor_applied(self):
         self.install()
         before = self.snapshot()
@@ -420,6 +427,7 @@ class InteractiveTests(Sandbox):
 
 
 class GatewayStepTests(Sandbox):
+    @OFFERS_GATEWAY
     def test_without_the_license_flag_the_gateway_is_skipped(self):
         out = self.install()
         self.assertIn("--accept-license litellm", out)

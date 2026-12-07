@@ -164,6 +164,7 @@ uv run python -m unittest discover -s tests
 ## Known limits
 
 - JSON files (for example `settings.json`) get one notostack-owned top-level key, `_notostack`. Key order and values of other keys are kept. The file is re-serialized with `json.dumps` using the detected indent (spaces or tabs) and the trailing-newline state of the original. Non-canonical formatting (inline arrays, custom spacing, extra blank lines) is normalized on first write. Files already in canonical `json.dumps` form round-trip byte-identically.
+- What has not been verified (Phase 1 close, 2026-12-07): native keychains (a fake backend only; the encrypted-file backend ran in CI); the gateway on macOS (stub proxy only) and with the `pc` profile (llama-swap; never run); Claude Code on Windows and macOS (the Claude adapter, the hook and `install` ran against a stub `claude` there); a model mismatch and a real `is_error` result (stubs only); `install` against the real `~/.claude` (tests use throwaway directories; a first real run is yours, start with `notostack install --dry-run`).
 - Python 3.10 is the declared floor. The test suite passes on Linux, Windows and macOS CI with Python 3.10, 3.12 and 3.14.
 - Installs are not offline. `uv tool install` fetches the build backend `uv_build==0.11.23` from PyPI. It is pinned by version, not by hash.
 - Python for notostack is not pinned by the installer. If no Python 3.10 or newer is found, uv may download a managed one.

@@ -9,8 +9,10 @@ from pathlib import Path
 
 from notostack import __version__
 from notostack.adapters import Adapter, build_adapters
+from notostack.claude_hooks import claude_dir
 from notostack.consent import Ask, grant_consent
 from notostack.doctor import DoctorInputs, exit_code, real_inputs, render_json, render_text, run_checks
+from notostack.gateway import Run, run_command
 from notostack.gateway_cli import add_parsers as add_gateway_parsers
 from notostack.gateway_cli import run as run_gateway
 from notostack.manifest import empty_manifest
@@ -22,9 +24,9 @@ from notostack.routing_cli import run_task_command
 from notostack.secrets_cli import add_parsers as add_secret_parsers
 from notostack.secrets_cli import run as run_secrets
 from notostack.secretstore import SecretStore, default_passphrase, open_store
+from notostack.setup_cli import add_parsers as add_setup_parsers
+from notostack.setup_cli import run_install, run_uninstall
 
-STUB_COMMANDS = ("install", "uninstall")
-NOT_IMPLEMENTED_EXIT_CODE = 2
 FAILURE_EXIT_CODE = 1
 
 
@@ -40,6 +42,8 @@ class Context:
     adapters: Callable[[Path], Mapping[str, Adapter]] = build_adapters
     secret_store: Callable[[Path], SecretStore] = lambda home: open_store(home, default_passphrase())
     read_secret: Callable[[str], str] = getpass.getpass
+    claude_dir: Callable[[], Path] = claude_dir
+    gateway_run: Run = run_command
 
 
 def default_context() -> Context:
@@ -55,8 +59,6 @@ def default_context() -> Context:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="notostack", description="No One's AI bundle installer.")
     subcommands = parser.add_subparsers(dest="command", required=True)
-    for name in STUB_COMMANDS:
-        subcommands.add_parser(name, help=f"{name} (not implemented in v0.1)")
     subcommands.add_parser("version", help="print the notostack version")
     doctor = subcommands.add_parser("doctor", help="check the environment (read-only)")
     doctor.add_argument("--json", action="store_true", help="print machine-readable output")
@@ -66,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_routing_parsers(subcommands)
     add_secret_parsers(subcommands)
     add_gateway_parsers(subcommands)
+    add_setup_parsers(subcommands)
     return parser
 
 
@@ -116,5 +119,4 @@ def main(argv: list[str] | None = None, context: Context | None = None) -> int:
         return run_secrets(args, active.home(), active.secret_store, active.is_tty, active.read_secret)
     if args.command == "run":
         return run_task_command(args, active.home(), active.epoch, active.adapters)
-    print(f"notostack {args.command}: not implemented yet", file=sys.stderr)
-    return NOT_IMPLEMENTED_EXIT_CODE
+    return run_install(args, active) if args.command == "install" else run_uninstall(args, active)

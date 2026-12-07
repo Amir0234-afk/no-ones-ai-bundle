@@ -94,15 +94,23 @@ def _write_if_changed(path: Path, original: str, updated: str, existed: bool) ->
         path.write_bytes(updated.encode("utf-8"))  # in place, like the other writers: mode is kept
 
 
-def _install_hook(path: Path, group: dict[str, Any], previous: HookEntry | None) -> HookEntry:
-    existed = path.exists()
+def plan_hook(path: Path, group: dict[str, Any], previous: HookEntry | None) -> tuple[str, str, str]:
+    """The settings text before and after installing the group, and what had to be created for it."""
     original, data = _read_settings(path)
     if previous is not None:
         data, _ = remove_group(data, previous)
+    if previous is None and group in (_event_groups(data, EVENT) or []):
+        return original, original, "none"  # already there (manifest lost): adopt it, add nothing
     data, created = add_group(data, EVENT, group)
-    if not existed or (previous is not None and previous.created == "file"):
+    if not path.exists() or (previous is not None and previous.created == "file"):
         created = "file"
-    _write_if_changed(path, original, serialize_like(data, original), existed)
+    return original, serialize_like(data, original), created
+
+
+def _install_hook(path: Path, group: dict[str, Any], previous: HookEntry | None) -> HookEntry:
+    existed = path.exists()
+    original, updated, created = plan_hook(path, group, previous)
+    _write_if_changed(path, original, updated, existed)
     return HookEntry(path=str(path), event=EVENT, group=group, created=created)
 
 

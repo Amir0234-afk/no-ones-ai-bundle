@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.9.0 - unreleased
+
+Phase 1 item 10: `install` and `uninstall`.
+
+Added:
+
+- `notostack install [--dry-run] [--yes] [--accept-license TOOL]...`: adds the routing hook group to `~/.claude/settings.json` and the marked `routing` block to `~/.claude/CLAUDE.md`, and, with `--accept-license litellm` (Linux and macOS), the gateway. Each change is shown as a diff and asked one at a time; `--yes` applies without asking but never accepts a license; without a terminal and without `--yes` nothing changes and the command exits 1. `--dry-run` shows the diffs and writes nothing. Everything is recorded in the manifest. A note is printed when `settings.json` would be re-laid-out (see Known limits).
+- `notostack uninstall [--dry-run] [--yes] [--purge-secrets]`: removes what the manifest records, in reverse order (gateway, CLAUDE.md block, hook group), asks once, deletes the manifest and an empty `<home>`. Stored secrets are kept unless `--purge-secrets` (which lists them and asks once). A recorded item that is gone is a warning.
+- `install.sh --secrets` and `install.ps1 -Secrets`: install the tool with the pinned `secrets` extra. Both scripts print "next: notostack install --dry-run" and say they do not edit `~/.claude`. `--uninstall` runs `notostack uninstall --yes` before `uv tool uninstall`, and leaves the tool in place if it fails.
+- `install` is idempotent on the files themselves: a notostack hook group or `routing` block already in `settings.json` or `CLAUDE.md` is not added again. With no manifest entry it is adopted into the manifest (the file is not changed) and `install` says "already present". After adoption `uninstall` removes the group and block but leaves the containers, since it cannot know whether it created them.
+- `claude_hooks.plan_hook`, `Context.claude_dir`, `Context.gateway_run`.
+- Tests in throwaway homes only: byte-identical round trips (awkward formatting, no `settings.json`, existing `CLAUDE.md` text), a `settings.json` rewritten by Claude Code between install and uninstall (2-space indent, reordered keys, as observed on 2.1.337), a moved or deleted group, an interrupted install, install and uninstall twice, refusals, dry runs, per-item prompts, `--purge-secrets`.
+
+Changed:
+
+- `install` and `uninstall` are no longer stubs (exit 2 "not implemented" is gone).
+
 ## v0.8.0 - unreleased
 
 Phase 1 item 9: chat pack.

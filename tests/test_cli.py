@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from notostack import __version__
-from notostack.cli import NOT_IMPLEMENTED_EXIT_CODE, STUB_COMMANDS, Context, main
+from notostack.cli import Context, main
 from notostack.doctor import DoctorInputs
 from notostack.registry import load_registry
 
@@ -57,13 +57,6 @@ class CliBasicsTests(unittest.TestCase):
         code, out, _ = _run(["version"])
         self.assertEqual(code, 0)
         self.assertEqual(out, f"{__version__}\n")
-
-    def test_stub_commands_exit_not_implemented(self):
-        for name in STUB_COMMANDS:
-            with self.subTest(command=name):
-                code, _, err = _run([name])
-                self.assertEqual(code, NOT_IMPLEMENTED_EXIT_CODE)
-                self.assertIn("not implemented", err)
 
     def test_missing_subcommand_is_a_usage_error(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:

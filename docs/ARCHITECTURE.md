@@ -19,6 +19,7 @@
 | `hook_handler.py` | Claude Code `PreToolUse` hook, run as `python -m notostack.hook_handler --home <home>`. `HANDLERS` maps tool name to handler, and the installed matcher is built from its keys. `route_subagent` sets or lowers an `Agent` call's model to the routed Claude tier. Fails open. |
 | `claude_hooks.py` | `install`/`uninstall` of the hook group in `~/.claude/settings.json` (exact-match removal, containers removed only if created). |
 | `shared_rules.py` | The shared rules file. `render` fills the template `data/shared_rules.md` (or `<home>/shared_rules.md`) from `rules.json`. `TARGETS` lists where copies go (the Claude Code `CLAUDE.md` block `routing`). `install`/`uninstall` write and remove the copies as marked blocks, tracked in the manifest `blocks`. |
+| `setup_cli.py` | `install` and `uninstall`. Plans each change as a diff (`claude_hooks.plan_hook`, the rendered CLAUDE.md block), asks per item or applies with `--yes`, calls the pieces' own `install`, and on uninstall calls them in reverse order (`gateway`, `shared_rules`, `claude_hooks`), then deletes an empty manifest and `<home>`. `GATEWAY_SUPPORTED` is false on Windows. |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
 `chat/` at the repository root is text only (README and Project instructions for claude.ai). It is not part of the package, and `tests/test_chat_pack.py` checks its model table against the router.
@@ -79,7 +80,7 @@ Subagent hook (`PreToolUse` on `Agent`):
 | `ledger.json.lock` | Lock file, left in place after use. |
 | `ledger.json.bad-<timestamp>` | Copy of a corrupt ledger. |
 | `providers.json` | Optional. Replaces the shipped provider list whole. Localhost URLs only. |
-| `manifest.json` | Manifest. Written by `secret set`, `secret delete` and the gateway install and uninstall. |
+| `manifest.json` | Manifest. Written by `secret set`, `secret delete`, `install` and `uninstall` (hook, block and gateway entries). Deleted by `uninstall` when it records nothing. |
 | `manifest.json.lock` | Manifest lock file, left in place. |
 | `secrets.cfg` | Encrypted secrets file, only when no native keychain is available. Removed with its last secret. |
 | `claude/` | Empty working directory of the Claude adapter's `claude -p` child. |

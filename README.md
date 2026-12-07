@@ -2,7 +2,7 @@
 
 A cross-platform installer that reduces AI coding token use across Claude Code and other agents. It changes only what it declares in a manifest, and every change is reversible.
 
-Status: v0.8.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage, including the Claude tiers), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret` and `gateway` work. The hook and the shared rules are library functions until `notostack install` is wired up. `install` and `uninstall` are stubs.
+Status: v0.9.0. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage, including the Claude tiers), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret`, `gateway`, `install` and `uninstall` work.
 
 ## Install
 
@@ -13,15 +13,28 @@ sh install.sh              # Linux and macOS
 powershell -ExecutionPolicy Bypass -File install.ps1   # Windows
 ```
 
-Both scripts print the plan and ask `[y/N]` before changing anything. Options:
+Both scripts print the plan and ask `[y/N]` before changing anything. They install the tool only: they do not edit `~/.claude` and do not run `notostack install`; they end by printing `next: notostack install --dry-run`. Options:
 
 | Option (sh) | Option (PowerShell) | Effect |
 |---|---|---|
 | `--yes` | `-Yes` | skip the confirmation only |
 | `--dry-run` | `-DryRun` | print every action, perform none, no network |
-| `--uninstall` | `-Uninstall` | remove the notostack tool; uv is left in place |
+| `--secrets` | `-Secrets` | install the tool with the pinned `secrets` extra (keyring, keyrings.cryptfile) |
+| `--uninstall` | `-Uninstall` | run `notostack uninstall --yes` first (stops if it fails), then remove the tool; uv is left in place |
 
 If uv is missing, the scripts download Astral's installer for uv 0.11.23, check its SHA-256 against a hash pinned in the script, and only then run it. They do not edit shell profiles; they print the PATH line to add. Set `NOTOSTACK_SOURCE` to install from a directory other than the clone.
+
+## Wiring Claude Code: `notostack install` and `uninstall`
+
+```
+notostack install --dry-run                 # show every change as a diff, write nothing
+notostack install                           # asks per item: hook, CLAUDE.md block, gateway
+notostack install --yes --accept-license litellm   # no questions; --yes never accepts a license
+notostack uninstall --dry-run
+notostack uninstall [--purge-secrets]
+```
+
+`install` changes only these, all recorded in `<home>/manifest.json`: one hook group in `~/.claude/settings.json`, one marked `routing` block in `~/.claude/CLAUDE.md`, and with `--accept-license litellm` the gateway under `<home>/gateway` (Linux and macOS; it uses the network). It never edits shell profiles, `settings.local.json`, project settings or the ledger, and it does not reinstall notostack (use `--secrets` on the install script for the extra). Without a terminal and without `--yes` it changes nothing and exits 1. `uninstall` removes what the manifest records in reverse order, keeps your ledger and other files in `<home>`, keeps stored secrets unless you pass `--purge-secrets`, and removes `manifest.json` and an empty `<home>`. Exit codes: 0 done, up to date or dry run; 1 refused or failed; 2 unknown tool name. Run `uninstall` before removing the tool: the hook command points into the tool's own Python.
 
 ## Routing and quota ledger
 
@@ -109,7 +122,7 @@ Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` recor
 
 ## Claude Code hook and CLAUDE.md advice
 
-`notostack.claude_hooks.install` adds the hook and `notostack.shared_rules.install` adds the advice, both to Claude Code's user settings (`~/.claude`). `notostack install` will call both once item 10 wires them up.
+`notostack install` adds the hook and the advice to Claude Code's user settings (`~/.claude`), through `notostack.claude_hooks.install` and `notostack.shared_rules.install`.
 
 - One `PreToolUse` hook group in `settings.json`, matching the `Agent` tool (and its older name `Task`). When Claude starts a subagent, the hook maps its `subagent_type` to a task type with the `subagents` table in `rules.json`, estimates the size from the prompt (4 characters per token), and routes it among the Claude tiers. If the call names no model, the hook sets the routed tier. If it names a higher tier, the hook lowers it. A lower or equal tier, or a model outside haiku, sonnet and opus, is left alone. Each change comes with a note to Claude naming the new model and the reason.
 - A marked block in `CLAUDE.md` with the shared rules: routing advice rendered from the template `shared_rules.md` and `rules.json`. Put your own `<home>/shared_rules.md` there to change the wording. It can use `$tiers`, `$task_rules` and `$subagents`, and any other `$` must be written `$$`. The markers are HTML comments, which Claude Code strips before reading the file. Claude Code's `CLAUDE.md` is the only target for now. Other agents come after V1.
@@ -124,7 +137,7 @@ notostack gateway status [--json]          # exit 0 when running and healthy
 notostack gateway stop
 ```
 
-The gateway is LiteLLM 1.110.1 in its own venv at `<home>/gateway/venv`. The library function `notostack.gateway.install` installs it after license consent. `notostack install` will call it once item 10 wires it up. The install uses a hash-pinned lock that ships with notostack (Linux x86_64 and macOS arm64), and is refused if it adds a `.pth` file. `notostack.gateway.uninstall` stops the proxy and removes `<home>/gateway` and its manifest entry.
+The gateway is LiteLLM 1.110.1 in its own venv at `<home>/gateway/venv`. The library function `notostack.gateway.install` installs it after license consent. `notostack install --accept-license litellm` calls it. The install uses a hash-pinned lock that ships with notostack (Linux x86_64 and macOS arm64), and is refused if it adds a `.pth` file. `notostack.gateway.uninstall` stops the proxy and removes `<home>/gateway` and its manifest entry.
 
 `start` writes `<home>/gateway/config.yaml` with every catalog model whose `provider` is `litellm`:
 
@@ -156,23 +169,24 @@ uv run python -m unittest discover -s tests
 - Python for notostack is not pinned by the installer. If no Python 3.10 or newer is found, uv may download a managed one.
 - The uv installer is pinned by SHA-256: `install.sh` `f2217f2fe451df47895a580143e2707b59c995186b47dfaa2e92b1aedf0dc764`, `install.ps1` `3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183`.
 - CI runs a real install, reinstall and uninstall round trip with `install.sh` on Linux and macOS and with `install.ps1` on Windows PowerShell 5.1 and pwsh. Other shells and OS versions are not tested.
-- The routing hook lives inside Claude Code's own `hooks` key, which the owned `_notostack` key cannot cover. The manifest records the exact group added. Install then uninstall is byte-identical for a canonical `json.dumps` file that nothing else rewrote in between. After Claude Code rewrites the file (it reorders keys), uninstall still removes exactly notostack's group, but the bytes differ.
+- The routing hook lives inside Claude Code's own `hooks` key, which the owned `_notostack` key cannot cover. The manifest records the exact group added. Install then uninstall is byte-identical for a file laid out the way a JSON writer lays it out (indent, key order, non-ASCII and final newline are kept) that nothing else rewrote in between. A file with hand-compacted parts is re-laid-out on install (the dry run prints a note and the diff) and uninstall cannot restore that layout. Observed on Claude Code 2.1.337 in a throwaway home: when Claude Code rewrites `settings.json` it uses a 2-space indent, keeps non-ASCII, adds a final newline and reorders keys, and a hook group comes back value-identical. After such a rewrite, uninstall removes exactly notostack's group and leaves the file as Claude Code wrote it, so the bytes differ from the original. This was observed on Linux with one Claude Code version only.
 - The hook is turned off by `disableAllHooks`, `--bare` and the managed `allowManagedHooksOnly`. The CLAUDE.md advice still applies then.
 - The hook sets a model on subagent calls that name none. That model can be higher than the session's own model, which the subagent would otherwise inherit.
 - The hook returns `updatedInput` without a permission decision. Claude Code's docs say auto mode can deny a call changed this way. Auto mode was not tested with the hook.
 - The no-model rule and auto mode are to be revisited when the ledger has real data.
 - The `subagents` table and the 4-characters-per-token size estimate are untuned defaults.
 - The hook command records the absolute path of the Python that ran the install. If notostack moves, install again. A hook that fails to launch never exits 2 (Claude Code's block code): a missing module exits 1, and a missing Python has no exit status at all (tested). Claude Code's docs say such failures do not block unless the hook sets `onFailure: "block"`, which notostack never does. A launch failure inside a live Claude Code session was not tested.
+- `uninstall` never deletes the ledger, a catalog override or the `claude/` working directory in `<home>`, so `<home>` stays when they exist. An older notostack than the one that wrote a manifest is not supported. If the manifest is lost, `install` finds notostack's group and block already in the files, adds nothing and adopts them into a new manifest; a later `uninstall` then removes them but cannot know whether it created the `hooks` containers or `CLAUDE.md`, so it leaves an empty `"PreToolUse": []` and an empty `CLAUDE.md` behind.
 - Only `~/.claude` is used. A Claude Code config directory set elsewhere is not detected.
 - The hook and the Claude tier adapter were verified against Claude Code 2.1.337 only, on Linux. A live stream-json call showed the hook firing on 2.1.337 and lowering a `sonnet` subagent to `haiku`; the earlier proof was on 2.1.335. Other Claude Code versions may behave differently, and the adapter only warns about them. Claude Code itself was not run on macOS or Windows; the hook and the adapter are tested there with a stub `claude` only.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
-- Consent accepted by `notostack consent` is not persisted yet. The gateway install records consent in its manifest entry. The other tools will do the same when `notostack install` is wired up.
-- Planned shape: `notostack install --accept-license TOOL`, repeatable. The consent library already takes a set of accepted tool names. `install` is not wired yet.
+- Consent accepted by `notostack consent` alone is not persisted. The gateway install, through `notostack install`, records consent in its manifest entry.
+- `notostack install --accept-license TOOL` is repeatable; today the only tool is `litellm`. `notostack consent` still does not persist anything on its own.
 - The tool registry lists one tool, `litellm` 1.110.1. The CI wheel job checks that `tools.json`, `models.json`, `rules.json` and `providers.json` are in the installed wheel. It also checks `shared_rules.md` and both gateway lock files.
 - `notostack doctor` reads the environment only, with no writes and no network. Its probes are `uv --version` and `node --version`, and only when a registered tool needs Node.
 - The manifest path is `$NOTOSTACK_HOME/manifest.json`, or `~/.notostack/manifest.json` when `NOTOSTACK_HOME` is unset. `secret set` and `secret delete` write the `secrets` list. The gateway install and uninstall functions write the `litellm` tool entry. There is no CLI for them until item 10.
-- `install.sh` and `install.ps1` install notostack without the `secrets` extra. Add it with the `uv tool install` line in Secrets.
+- `install.sh` and `install.ps1` install notostack without the `secrets` extra unless you pass `--secrets` (`-Secrets`). With it, a source path containing `%`, `#` or `?` is refused. `install.ps1 -Secrets` and the PowerShell plan were not run on Linux; CI runs them.
 - `keyrings.cryptfile` 1.3.9 is the latest release (2022-11-20). It works on Python 3.10 to 3.14 in our tests, but upstream releases are rare.
 - `NOTOSTACK_SECRETS_PASSPHRASE` in the environment is visible to other processes of the same user. Prefer the prompt where a terminal exists.
 - Secrets stored in a native keychain are tested with a fake backend only. The real encrypted-file backend has an optional test that runs when the extra is installed.

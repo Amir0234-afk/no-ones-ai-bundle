@@ -2,6 +2,7 @@
 param(
     [switch]$Yes,
     [switch]$DryRun,
+    [switch]$Secrets,
     [switch]$Uninstall
 )
 
@@ -45,6 +46,14 @@ function Invoke-Checked([scriptblock]$Command, [string]$Message) {
     }
 }
 
+# The tool requirement: the clone, or with -Secrets the pinned extra (a PEP 508 file URL).
+function Get-InstallSpec {
+    if (-not $Secrets) {
+        return $Source
+    }
+    return "notostack[secrets] @ $(([Uri]$Source).AbsoluteUri)"
+}
+
 function Show-InstallPlan {
     if (Test-UvOnPath) {
         $uvStep = 'uv is already on PATH; leave it unchanged'
@@ -55,14 +64,17 @@ function Show-InstallPlan {
     }
     Write-Host 'Plan:'
     Write-Host "  1. $uvStep"
-    Write-Host "  2. uv tool install --force `"$Source`""
+    Write-Host "  2. uv tool install --force `"$(Get-InstallSpec)`""
     Write-Host '  3. run notostack doctor'
+    Write-Host 'This does not edit ~/.claude. Afterwards run: notostack install --dry-run'
     Write-Host "Network: uv fetches the build backend uv_build==$UvVersion from PyPI during step 2."
 }
 
 function Show-UninstallPlan {
     Write-Host 'Plan:'
-    Write-Host '  1. uv tool uninstall notostack (if installed)'
+    Write-Host '  1. notostack uninstall --yes (removes what the manifest records: the hook group, the CLAUDE.md block,'
+    Write-Host '     the gateway; stored secrets are kept; skipped if the tool is not installed)'
+    Write-Host '  2. uv tool uninstall notostack (if installed)'
     Write-Host 'uv is left in place.'
 }
 
@@ -102,13 +114,15 @@ function Invoke-Install {
     } elseif (-not (Test-UvOnPath)) {
         Show-PathHint
     }
-    Invoke-Checked { & $uv tool install --force $Source } 'uv tool install failed'
+    $spec = Get-InstallSpec
+    Invoke-Checked { & $uv tool install --force $spec } 'uv tool install failed'
     $toolBin = (& $uv tool dir --bin).Trim()
     Write-Host 'Running notostack doctor:'
     & (Join-Path $toolBin 'notostack.exe') doctor
     if ($LASTEXITCODE -ne 0) {
         throw 'notostack doctor reported FAIL'
     }
+    Write-Host 'next: notostack install --dry-run'
 }
 
 function Invoke-Uninstall {
@@ -126,6 +140,15 @@ function Invoke-Uninstall {
     if (-not ($listing | Where-Object { $_ -match '^notostack ' })) {
         Write-Host 'notostack is not installed.'
         return
+    }
+    $toolBin = ((& $uv tool dir --bin 2>$null) | Out-String).Trim()
+    $exe = if ($toolBin) { Join-Path $toolBin 'notostack.exe' } else { $null }
+    if ($exe -and (Test-Path -LiteralPath $exe)) {
+        # First: the hook command points into the tool's own Python, so it must go before the tool does.
+        & $exe uninstall --yes
+        if ($LASTEXITCODE -ne 0) {
+            throw 'notostack uninstall failed; the tool was left in place'
+        }
     }
     Invoke-Checked { & $uv tool uninstall notostack } 'uv tool uninstall failed'
     Write-Host 'notostack removed. uv was left in place.'

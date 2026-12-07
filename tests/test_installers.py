@@ -144,6 +144,69 @@ class InstallShTests(unittest.TestCase):
         self.assertIn("uv was left in place", result.stdout)
         self.assertTrue(uninstall_called)
 
+    def _plan(self, *args):
+        with tempfile.TemporaryDirectory() as tmp:
+            return subprocess.run(
+                ["sh", str(INSTALL_SH), "--dry-run", *args], cwd=REPO_ROOT, env=_isolated_env(Path(tmp)),
+                capture_output=True, text=True, check=False,
+            )
+
+    def test_install_plan_has_the_next_step_and_no_claude_edit(self):
+        result = self._plan()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("notostack install --dry-run", result.stdout)
+        self.assertIn("does not edit ~/.claude", result.stdout)
+
+    def test_secrets_flag_installs_the_pinned_extra(self):
+        plain, with_extra = self._plan(), self._plan("--secrets")
+        self.assertNotIn("[secrets]", plain.stdout)
+        self.assertRegex(with_extra.stdout, r"notostack\[secrets\] @ file://")
+
+    def test_secrets_flag_refuses_a_source_that_cannot_be_a_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**_isolated_env(Path(tmp)), "NOTOSTACK_SOURCE": "/tmp/a#b"}
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--dry-run", "--secrets"], cwd=REPO_ROOT, env=env,
+                capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--secrets cannot use", result.stderr)
+
+    def _uninstall_order(self, notostack_exit):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir, tool_bin, log = root / "bin", root / "toolbin", root / "log"
+            bin_dir.mkdir()
+            tool_bin.mkdir()
+            uv = bin_dir / "uv"
+            uv.write_text(
+                "#!/bin/sh\n"
+                f'case "$1 $2" in\n  "tool list") echo "notostack v0"; exit 0 ;;\n'
+                f'  "tool dir") echo "{tool_bin}"; exit 0 ;;\n'
+                f'  "tool uninstall") echo "uv tool uninstall" >> "{log}"; exit 0 ;;\nesac\nexit 0\n',
+                encoding="utf-8",
+            )
+            fake = tool_bin / "notostack"
+            fake.write_text(f'#!/bin/sh\necho "notostack $*" >> "{log}"\nexit {notostack_exit}\n', encoding="utf-8")
+            for script in (uv, fake):
+                script.chmod(script.stat().st_mode | stat.S_IXUSR)
+            result = subprocess.run(
+                ["sh", str(INSTALL_SH), "--uninstall", "--yes"], cwd=REPO_ROOT,
+                env=_isolated_env(root / "home", extra_path=str(bin_dir)), capture_output=True, text=True, check=False,
+            )
+            return result, log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def test_uninstall_runs_notostack_uninstall_before_the_tool_is_removed(self):
+        result, calls = self._uninstall_order(0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["notostack uninstall --yes", "uv tool uninstall"])
+
+    def test_a_failed_notostack_uninstall_leaves_the_tool_in_place(self):
+        result, calls = self._uninstall_order(1)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(calls, ["notostack uninstall --yes"])
+        self.assertIn("left in place", result.stderr)
+
     def test_unknown_option_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(
@@ -191,6 +254,17 @@ class InstallPs1Tests(unittest.TestCase):
             self.assertNotIn(".local", entries)
             self.assertNotIn(".notostack", entries)
             self.assertFalse(Path(_isolated_env(home)["NOTOSTACK_HOME"]).exists())
+
+    def test_plan_has_the_next_step_and_the_secrets_extra(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1),
+                 "-DryRun", "-Secrets"],
+                cwd=REPO_ROOT, env=_isolated_env(Path(tmp)), capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("notostack install --dry-run", result.stdout)
+        self.assertRegex(result.stdout, r"notostack\[secrets\] @ file:///")
 
     def test_redirected_stdin_without_yes_exits_one_without_prompting(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -16,6 +16,7 @@ from importlib.resources import files
 from pathlib import Path
 from unittest import mock
 
+from fake_gateway_venv import fake_venv
 from helpers_routing import model
 from notostack import gateway
 from notostack.cli import Context, main
@@ -39,28 +40,6 @@ SPEC = load_bundled_registry()[0]
 LOCK_LINE = re.compile(r"([a-z0-9][a-z0-9.-]*)==(\S+) --hash=sha256:([0-9a-f]{64})")
 POSIX_ONLY = unittest.skipIf(os.name == "nt", "the gateway runs on Linux and macOS only")
 
-FAKE_PROXY = """import json, os, subprocess, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
-args = sys.argv[1:]
-if os.path.exists("fail"):
-    print("fake proxy: refusing to start")
-    sys.exit(3)
-child = subprocess.Popen(["sleep", "300"])
-with open("seen.json", "w") as handle:
-    json.dump({"env": dict(os.environ), "cwd": os.getcwd(), "args": args, "child": child.pid}, handle)
-
-class Health(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200 if self.path == "/health/liveliness" else 404)
-        self.end_headers()
-
-    def log_message(self, *a):
-        pass
-
-HTTPServer((args[args.index("--host") + 1], int(args[args.index("--port") + 1])), Health).serve_forever()
-"""
-
-
 def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -76,17 +55,17 @@ def fake_uv(add_pth=False, fail_on=None):
         if fail_on and fail_on in args:
             raise GatewayError(f"uv {fail_on} failed")
         if args[1] == "venv":
-            venv = Path(args[-1])
-            (venv / "bin").mkdir(parents=True)
-            (venv / "lib" / "site-packages").mkdir(parents=True)
-            (venv / "lib" / "site-packages" / "_virtualenv.pth").write_text("import _virtualenv\n")
+            if os.name == "nt":  # the gateway never runs there; only the install bookkeeping is exercised
+                (Path(args[-1]) / "lib" / "site-packages").mkdir(parents=True)
+            else:
+                fake_venv(Path(args[-1]))
             return
         venv = Path(args[args.index("--python") + 1]).parent.parent
-        (venv / "bin" / "litellm").write_text(FAKE_PROXY)
-        (venv / "bin" / "python").symlink_to(sys.executable)
+        (venv / "bin").mkdir(exist_ok=True)
+        (venv / "bin" / "litellm").write_text("# the console script\n")
         (venv / "bin" / "litellm-gateway").write_bytes(b"\x7fELF")
         if add_pth:
-            (venv / "lib" / "site-packages" / "evil.pth").write_text("import os\n")
+            (next(venv.glob("lib/**/site-packages")) / "evil.pth").write_text("import os\n")
 
     run.calls = calls
     return run
@@ -267,11 +246,13 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(status(self.home), state)
         seen = self.seen()
         self.assertEqual(set(seen["env"]) - {"LC_CTYPE", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}, {
-            "PATH", "HOME", "LANG", "LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_MASTER_KEY", "NOTOSTACK_SECRET_GROQ"})
+            "PATH", "HOME", "LANG", "LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_MASTER_KEY", "NOTOSTACK_SECRET_GROQ",
+            "CONFIG_FILE_PATH"})
         self.assertEqual(seen["env"]["HOME"], str(base))
         self.assertEqual(os.path.realpath(seen["cwd"]), os.path.realpath(base))
         self.assertEqual(seen["env"]["NOTOSTACK_SECRET_GROQ"], self.SECRET)
-        self.assertEqual(seen["args"][-4:], ["--host", "127.0.0.1", "--port", str(self.port)])
+        self.assertEqual(seen["address"], ["127.0.0.1", self.port], "loopback only")
+        self.assertEqual(seen["env"]["CONFIG_FILE_PATH"], str(base / "config.yaml"))
         key_file = base / "master.key"
         self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
         self.assertEqual(key_file.read_text(), seen["env"]["LITELLM_MASTER_KEY"])

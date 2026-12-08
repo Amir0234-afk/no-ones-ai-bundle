@@ -226,8 +226,15 @@ class AdoptionTests(Sandbox):
         self.lose_the_manifest()
         self.install()
         before = self.snapshot()
-        self.assertNotIn("already present", self.install())
+        self.assertNotIn("adopted", self.install())
         self.assertEqual(self.snapshot(), before)
+
+    def test_a_rerun_says_what_is_already_there(self):
+        self.install()
+        out = self.install()
+        self.assertIn(f"hook: already present in {self.settings}", out)
+        self.assertIn(f"rules: already present in {self.rules}", out)
+        self.assertNotIn("manifest:", out)
 
 
 class LayoutLimitTests(Sandbox):
@@ -384,7 +391,8 @@ class DryRunTests(Sandbox):
         before = self.snapshot()
         code, out, _ = self.run_cli("install", "--dry-run", "--accept-license", "litellm")
         self.assertEqual((code, self.snapshot()), (0, before))
-        for text in ("settings.json", "CLAUDE.md", "+++", "notostack.hook_handler", "gateway"):
+        for text in ("settings.json", "CLAUDE.md", "+++", "notostack.hook_handler", "gateway",
+                     f"manifest: {self.home / 'manifest.json'}"):
             self.assertIn(text, out)
 
     def test_uninstall_dry_run_writes_nothing(self):
@@ -456,10 +464,25 @@ class GatewayStepTests(Sandbox):
         self.uninstall()
         self.assertEqual(self.snapshot(), before)
 
+    @POSIX_ONLY
+    def test_an_installed_gateway_is_reported_as_installed(self):
+        self.install("--accept-license", "litellm")
+        calls = len(self.uv.calls)
+        for extra in ((), ("--accept-license", "litellm")):
+            for argv in (("--dry-run",), ()):
+                with self.subTest(extra=extra, argv=argv):
+                    out = self.install(*argv, *extra)
+                    self.assertIn(f"gateway: installed at {self.home / 'gateway'}", out)
+                    self.assertNotIn("not installed", out)
+                    self.assertNotIn("will create", out)
+        self.assertEqual(len(self.uv.calls), calls)
+        code, _, _ = self.run_cli("install", tty=True, answers=())  # nothing left to ask
+        self.assertEqual((code, self.asked), (0, []))
+
     def test_windows_skips_the_gateway(self):
         with mock.patch("notostack.setup_cli.GATEWAY_SUPPORTED", False):
             out = self.install("--accept-license", "litellm")
-        self.assertIn("not supported on Windows", out)
+        self.assertIn("gateway: not offered on this OS", out)
         self.assertEqual(self.uv.calls, [])
 
 

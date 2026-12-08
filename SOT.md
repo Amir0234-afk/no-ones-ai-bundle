@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-07, v0.9.0, Phase 1 items 1 to 10 are committed and pushed (`origin/phase1` at 4ed77f3); the Phase 1 close (this section's audit, README Known limits, status) is on disk, not committed. Waiting for the owner's word on the v1.0.0 tag. Not merged to `main`, no tag. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-08, v0.9.1, a patch on v0.9.0 built from a real-machine acceptance test (DECISIONS ec to ei). Not merged to `main`, no tag; the v1.0.0 tag waits for the owner. Test count: 484 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -23,7 +23,9 @@ Snapshot: 2026-12-07, v0.9.0, Phase 1 items 1 to 10 are committed and pushed (`o
 | Runtime | Python 3.10+, managed with uv |
 | Platforms | Native Windows, Linux, macOS |
 
-Goal: one cross-platform installer that cuts AI coding token use across Claude Code, Claude chat (guidance only), Codex and other agents, and free or local model APIs. It routes each task to the cheapest model that can handle it, and it changes only what a manifest declares.
+Goal: one cross-platform installer aimed at lower AI coding token use across Claude Code, Claude chat (guidance only), Codex and other agents, and free or local model APIs, routing each task to the cheapest model that can handle it and changing only what a manifest declares.
+
+Proven today: a deterministic model router with a local quota ledger, a hook that sets the model tier of subagent calls, a loopback gateway for local and free models (Linux and macOS), and Claude tier calls that log the model that actually ran and its list-price cost. Savings depend on how much of your work goes through `notostack run` and subagents; your main Claude Code session is not routed. **No end-to-end saving has been measured.**
 
 ## 2. Principles
 
@@ -86,7 +88,7 @@ Test count: 459 locally on Linux (2026-12-07, v0.9.0, `OK (skipped=6)`). CI at 4
 | `notostack ledger show [--json]` | Prints the ledger. Read-only. |
 | `notostack ledger record --model ID [--requests N] [--tokens N] [--header "Name: value"]` | Manual ledger write. |
 | `notostack secret set NAME`, `secret delete NAME`, `secret list [--json]` | Secrets in the OS keychain or the encrypted file. Values never printed. Needs `notostack[secrets]` for set and delete. Exit 1 on backend, passphrase or missing-extra errors, 2 on a bad name or empty value. |
-| `notostack gateway start [--profile laptop\|pc]`, `gateway stop`, `gateway status [--json]` | LiteLLM proxy on `127.0.0.1:4000`. `start` regenerates the config, writes a new master key and waits for health. `stop` ends the whole process group. `status` exits 0 only when running and healthy. Errors exit 1. POSIX only. |
+| `notostack gateway start [--profile laptop\|pc]`, `gateway stop`, `gateway status [--json]` | LiteLLM proxy on `127.0.0.1:4000`. `start` refuses a port in use, binds it itself, writes a new master key and waits for health. The key is sent only after connecting and checking the proxy's pid and start time. `stop` ends the whole process group. `status` exits 0 only when running and healthy. Errors exit 1. POSIX only. |
 | `notostack run --task-type T [--size N] [--json] PROMPT` | Routes, calls the model through its provider adapter, records the call in the ledger (through `ledger.record`, the only write path), escalates one tier on failure, at most 3 attempts. `-` reads the prompt from stdin. Prints the model that actually ran and, for a Claude tier, `total_cost_usd` as a list-price estimate. |
 | `doctor`, `consent`, `version` | Phase 0. |
 | `notostack install [--dry-run] [--yes] [--accept-license TOOL]...` | Diff per item, one question each. Hook group in `settings.json`, `routing` block in `CLAUDE.md`, gateway only with `--accept-license litellm` (not on Windows). Exit 0 done, up to date or dry run; 1 refused, failed or all declined; 2 unknown tool. |
@@ -168,8 +170,9 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | `runner.py` | `run_task`, `RunResult`, `Attempt`, `TaskFailed`, `estimate_tokens`. |
 | `secretstore.py` | `open_store`, `select_backend`, `open_file_backend`, `set_secret`, `get_secret`, `delete_secret`, `list_secrets`, `default_passphrase`, `SecretsError`. |
 | `secrets_cli.py` | `secret` commands. |
-| `gateway.py` | `install`, `uninstall`, `install_gateway`, `render_config`, `start`, `stop`, `status`, `scrubbed_env`, `lock_name`, `GatewayError`. |
+| `gateway.py` | `install`, `uninstall`, `install_gateway`, `render_config`, `start`, `stop`, `status`, `scrubbed_env`, `lock_name`, `key_for`, `process_start`, `is_installed`, `GatewayError`. |
 | `gateway_cli.py` | `gateway` commands. |
+| `gateway_launcher.py` | Serves LiteLLM's app on the socket notostack bound. |
 | `hook_handler.py` | `respond`, `route_subagent`, `run_hook`, `main`, `HANDLERS`, `matcher`. |
 | `claude_hooks.py` | `install`, `uninstall`, `hook_group`, `add_group`, `remove_group`, `HooksError`. |
 | `shared_rules.py` | `render`, `TARGETS`, `Target`, `install`, `uninstall`, `SharedRulesError`. |

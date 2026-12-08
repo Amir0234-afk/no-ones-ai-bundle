@@ -108,10 +108,13 @@ def _approved(ctx: "Context", prompt: str) -> bool:
 def _gateway_plan(accepted: frozenset[str], home: Path) -> tuple[str, bool]:
     """The line to print for the gateway step, and whether the flag asks for it."""
     if not GATEWAY_SUPPORTED:
-        return "gateway: not supported on Windows (skipped)", False
+        return "gateway: not offered on this OS (Windows)", False
+    if gateway.is_installed(home):
+        return f"gateway: installed at {home / 'gateway'}", False
     if GATEWAY_TOOL not in accepted:
         return f"gateway: not installed (pass --accept-license {GATEWAY_TOOL} to install it)", False
-    return f"gateway: will create {home / 'gateway'} with uv (hash-pinned {GATEWAY_TOOL}; uses the network)", True
+    return (f"gateway: not installed; will create {home / 'gateway'} with uv "
+            f"(hash-pinned {GATEWAY_TOOL}; uses the network)"), True
 
 
 def _install_gateway(ctx: "Context", accepted: frozenset[str], interactive: bool) -> bool:
@@ -136,13 +139,19 @@ def run_install(args: argparse.Namespace, ctx: "Context") -> int:
         return FAILURE_EXIT_CODE
     home = ctx.home()
     try:
-        items = [item for item in _plan_items(home, ctx.claude_dir()) if item.before != item.after or item.adopts]
+        planned = _plan_items(home, ctx.claude_dir())
+        items = [item for item in planned if item.before != item.after or item.adopts]
+        for item in planned:
+            if item not in items:
+                print(f"{item.label}: already present in {item.path}")
         for item in items:
             print(f"{item.label}: {item.path}\n" + (
                 "already present in the file; it will be adopted into the manifest (the file is not changed)"
                 if item.adopts else _diff(item)))
         line, requested = _gateway_plan(accepted, home)
         print(line)
+        if items or requested:
+            print(f"manifest: {home / MANIFEST_FILENAME} records these changes (used by uninstall)")
         if args.dry_run:
             print("dry run: nothing was written")
             return 0
@@ -150,7 +159,7 @@ def run_install(args: argparse.Namespace, ctx: "Context") -> int:
         for item in applied:
             item.apply()
             print(f"applied: {item.label}")
-        offered = not requested and GATEWAY_SUPPORTED and interactive
+        offered = not requested and GATEWAY_SUPPORTED and interactive and not gateway.is_installed(home)
         gateway_done = (requested or (offered and _approved(ctx, GATEWAY_PROMPT))) and _install_gateway(
             ctx, accepted, interactive
         )

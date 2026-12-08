@@ -10,7 +10,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from string import Template
 
-from notostack.catalog import OTHER_SUBAGENTS, TASK_TYPES, TIERS, Rule, load_rules, load_subagents, read_data
+from notostack.catalog import (
+    OTHER_SUBAGENTS, TASK_TYPES, TIERS, Rule, load_models, load_rules, load_subagents, read_data,
+)
 from notostack.claude_hooks import claude_dir
 from notostack.manifest import Manifest, OwnedBlock, update_manifest
 from notostack.markers import HTML_STYLE, remove_block, upsert_block
@@ -46,6 +48,18 @@ def _sizes(rules: list[Rule]) -> str:
     return ", ".join(parts)
 
 
+def _run_advice(home: Path) -> str:
+    """Suggest `notostack run` only when the catalog has a model that is not Claude."""
+    found = {model.tier for model in load_models(home)}
+    cheap = [tier for tier in ("local", "free") if tier in found]
+    if not cheap:
+        return ""
+    # A task whose minimum is local can climb to a free model, never the other way round.
+    minimum = "local or free" if "free" in cheap else "local"
+    return (f"For a task whose minimum tier is {minimum}, `notostack run --task-type TYPE PROMPT`\n"
+            f"sends it to a {' or '.join(cheap)} model instead of Claude.")
+
+
 def render(home: Path) -> str:
     """The shared rules text: the template filled from rules.json."""
     rules, subagents = load_rules(home, lambda _: None), load_subagents(home)
@@ -56,6 +70,7 @@ def render(home: Path) -> str:
             tiers=", ".join(TIERS),
             task_rules="\n".join(f"- {t}: {_sizes([r for r in rules if r.task_type == t])}" for t in TASK_TYPES),
             subagents=f"{'; '.join(named)}; any other: {subagents[OTHER_SUBAGENTS]}",
+            run_advice=_run_advice(home),
         ).rstrip("\n")
     except (KeyError, ValueError) as exc:
         raise SharedRulesError(f"{source}: unknown or malformed placeholder: {exc}") from None

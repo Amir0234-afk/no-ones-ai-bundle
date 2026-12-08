@@ -5,6 +5,8 @@ on failure. ``AdapterError.headers`` is the response headers when the provider a
 (the request counts against its quota) and ``None`` when nothing answered.
 """
 
+import functools
+import http.client
 import ipaddress
 import json
 import urllib.error
@@ -26,6 +28,8 @@ LOCALHOST_NAMES = frozenset({"localhost"})
 PROVIDER_FIELDS = frozenset({"base_url", "api_key_file"})
 # LiteLLM answers with the alias in "model" and names the upstream model in this header.
 ACTUAL_MODEL_HEADER = "x-litellm-model-name"
+# Whatever provider names this file gets the gateway's checks. Compared without case for macOS.
+GATEWAY_KEY_FILE = "gateway/master.key"
 
 
 class AdapterError(Exception):
@@ -119,9 +123,35 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def local_opener() -> urllib.request.OpenerDirector:
+class _CheckedConnection(http.client.HTTPConnection):
+    """Connects, then asks whether the peer may be trusted, before a single byte is written."""
+
+    def __init__(self, *args: Any, check: Callable[[], bool], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._check = check
+
+    def connect(self) -> None:
+        super().connect()
+        if not self._check():
+            self.close()
+            raise OSError("the gateway process is gone; the key was not sent")
+
+
+class _CheckedHandler(urllib.request.HTTPHandler):
+    def __init__(self, check: Callable[[], bool]) -> None:
+        super().__init__()
+        self._check = check
+
+    def http_open(self, request: urllib.request.Request) -> Any:
+        return self.do_open(functools.partial(_CheckedConnection, check=self._check), request)
+
+
+def local_opener(check: Callable[[], bool] | None = None) -> urllib.request.OpenerDirector:
     # Empty ProxyHandler: environment proxies are never used, so requests stay on localhost.
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    handlers = [urllib.request.ProxyHandler({}), _NoRedirect()]
+    if check is not None:
+        handlers.append(_CheckedHandler(check))
+    return urllib.request.build_opener(*handlers)
 
 
 def _parse_completion(body: bytes, requested: str, headers: Mapping[str, str]) -> Completion:
@@ -154,23 +184,39 @@ def _read_key(path: Path) -> str:
     return key
 
 
+def _gateway_credential(home: Path, url: str) -> tuple[str, Callable[[], bool]]:
+    from notostack.gateway import GatewayError, key_for  # imported here: gateway imports this module
+
+    parts = urlsplit(url)
+    if parts.scheme != "http":
+        raise AdapterError(f"refusing to send the gateway key over {parts.scheme}; the gateway is plain http")
+    try:
+        return key_for(home, parts.hostname or "", parts.port)
+    except (GatewayError, OSError) as exc:
+        raise AdapterError(str(exc)) from None
+
+
 def openai_compatible(
-    base_url: str, timeout: float = REQUEST_TIMEOUT_SECONDS, api_key_file: Path | None = None
+    base_url: str, timeout: float | None = None, api_key_file: Path | None = None, gateway_home: Path | None = None
 ) -> Adapter:
     """Adapter for an OpenAI-compatible chat endpoint on localhost (Ollama, LiteLLM proxy)."""
     if not is_loopback_url(base_url):
         raise ProviderConfigError(f"refusing non-localhost provider URL {base_url!r}")
     url = base_url.rstrip("/") + CHAT_PATH
-    opener = local_opener()
 
     def complete(model_id: str, prompt: str) -> Completion:
         payload = {"model": model_id, "messages": [{"role": "user", "content": prompt}], "stream": False}
         headers = {"Content-Type": "application/json"}
-        if api_key_file is not None:
+        check = None
+        if gateway_home is not None:
+            key, check = _gateway_credential(gateway_home, url)
+            headers["Authorization"] = f"Bearer {key}"
+        elif api_key_file is not None:
             headers["Authorization"] = f"Bearer {_read_key(api_key_file)}"
         request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
         try:
-            with opener.open(request, timeout=timeout) as response:
+            wait = REQUEST_TIMEOUT_SECONDS if timeout is None else timeout
+            with local_opener(check).open(request, timeout=wait) as response:
                 headers = dict(response.headers.items())
                 body = response.read()
         except urllib.error.HTTPError as exc:
@@ -186,8 +232,12 @@ def openai_compatible(
 def build_adapters(home: Path) -> dict[str, Adapter]:
     from notostack.claude_adapter import claude_cli  # imported here: it needs this module's types
 
-    built = {
-        name: openai_compatible(p.base_url, api_key_file=home / p.api_key_file if p.api_key_file else None)
-        for name, p in load_providers(home).items()
-    }
+    def adapter(provider: Provider) -> Adapter:
+        if provider.api_key_file is None:
+            return openai_compatible(provider.base_url)
+        if PurePosixPath(provider.api_key_file).as_posix().lower() == GATEWAY_KEY_FILE:
+            return openai_compatible(provider.base_url, gateway_home=home)
+        return openai_compatible(provider.base_url, api_key_file=home / provider.api_key_file)
+
+    built = {name: adapter(provider) for name, provider in load_providers(home).items()}
     return {**built, "anthropic": claude_cli(home)}

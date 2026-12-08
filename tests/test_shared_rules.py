@@ -28,6 +28,28 @@ class RenderTests(unittest.TestCase):
             self.assertIn("- trivial: any size haiku", text)
             self.assertIn("- design: \n", text)  # a task type without rules lists nothing
 
+    def test_run_is_suggested_only_for_tiers_the_catalog_can_serve(self):
+        claude = {"id": "haiku", "tier": "haiku", "provider": "anthropic"}
+        local = {"id": "q", "tier": "local", "provider": "ollama"}
+        free = {"id": "f", "tier": "free", "provider": "litellm"}
+        with tempfile.TemporaryDirectory() as home:
+            self.assertNotIn("notostack run", render(Path(home)), "the shipped catalog has only Claude models")
+            expected = {
+                "local": ((local, claude), "minimum tier is local,", "to a local model"),
+                "free": ((free, claude), "minimum tier is local or free,", "to a free model"),
+                "both": ((local, free), "minimum tier is local or free,", "to a local or free model"),
+            }
+            for name, (models, tasks, target) in expected.items():
+                with self.subTest(name):
+                    Path(home, "models.json").write_text(json.dumps(models))
+                    text = " ".join(render(Path(home)).split())
+                    self.assertIn("notostack run --task-type", text)
+                    self.assertIn(tasks, text)
+                    self.assertIn(target, text)
+            Path(home, "models.json").write_text(json.dumps([claude]))
+            Path(home, "shared_rules.md").write_text("[$run_advice]\n")
+            self.assertEqual(render(Path(home)), "[]")
+
     def test_template_override_and_bad_placeholders(self):
         with tempfile.TemporaryDirectory() as home:
             Path(home, "shared_rules.md").write_text("Tiers: $tiers\n")

@@ -1,6 +1,6 @@
 # Chat pack (claude.ai)
 
-Advice for using Claude in the claude.ai chat with fewer tokens. **It is advisory only.**
+Advice for choosing a model and keeping chats small in the claude.ai chat. **It is advisory only.** No saving has been measured.
 
 ## What chat cannot do
 

@@ -9,5 +9,4 @@ Minimum tier by task type and estimated size (about 4 characters per token):
 $task_rules
 
 Subagent type to task type: $subagents.
-For a task whose minimum tier is local or free, `notostack run --task-type TYPE PROMPT`
-sends it to a local or free model instead of Claude.
+$run_advice

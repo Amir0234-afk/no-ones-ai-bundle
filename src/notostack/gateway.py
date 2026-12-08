@@ -1,8 +1,11 @@
 """LiteLLM gateway: install into its own venv, generate its config, start, stop, status, uninstall.
 
-LiteLLM is installed and configured, never vendored or modified. It runs bound to 127.0.0.1 with a
-scrubbed environment, a fresh random master key per start, and its own process group so stop leaves
-no stray processes. Subscription OAuth never goes through it: Claude tiers are refused in the config.
+LiteLLM is installed and configured, never vendored or modified. notostack binds 127.0.0.1:4000
+itself and hands that socket to a small launcher in the gateway venv, which serves LiteLLM's app on
+it with a scrubbed environment, a fresh random master key per start, and its own process group so
+stop leaves no stray processes. The key is sent only over a connection made while the recorded
+process (pid and start time) is still alive. Subscription OAuth never goes through the gateway:
+Claude tiers are refused in the config.
 """
 
 import json
@@ -11,6 +14,7 @@ import platform
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -51,7 +55,11 @@ STOP_TIMEOUT_SECONDS = 10.0
 POLL_SECONDS = 0.2
 HEALTH_TIMEOUT_SECONDS = 2.0
 LOG_TAIL_CHARS = 2000
-KEY_FILE_MODE = 0o600
+PRIVATE_FILE_MODE = 0o600
+PRIVATE_DIR_MODE = 0o700
+LISTEN_BACKLOG = 128
+PROBE_TIMEOUT_SECONDS = 1.0
+LAUNCHER = Path(__file__).with_name("gateway_launcher.py")
 LOCKS = {("linux", "x86_64"): "lock-linux-x86_64.txt", ("darwin", "arm64"): "lock-macos-arm64.txt"}
 UNSUPPORTED_HINT = (
     "the gateway is supported on Linux x86_64 and macOS arm64 only. It is not supported on Windows (O12): "
@@ -73,6 +81,15 @@ class GatewayConfig:
     config: dict
     secrets: tuple[str, ...]  # secret names whose values the proxy needs in its environment
     skipped: tuple[str, ...]  # human-readable reasons for models left out
+
+
+@dataclass(frozen=True)
+class _Record:
+    """What the state file says about the proxy that was started."""
+
+    pid: int
+    port: int
+    started: str | None  # the process start time; None in a file written before 0.9.1
 
 
 @dataclass(frozen=True)
@@ -135,6 +152,8 @@ def install_gateway(home: Path, run: Run = run_command, uv: str = "uv", lock_tex
     target = gateway_dir(home)
     created = not target.exists()
     target.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        target.chmod(PRIVATE_DIR_MODE)
     lock_copy = target / LOCK_COPY_FILENAME
     try:
         atomic_write_text(lock_copy, lock_text)
@@ -158,6 +177,10 @@ def install_gateway(home: Path, run: Run = run_command, uv: str = "uv", lock_tex
 
 def _installed_entry(manifest: Manifest, spec: ToolSpec):
     return next((e for e in manifest.tools if e.tool == spec.tool and e.pinned_version == spec.pinned_version), None)
+
+
+def is_installed(home: Path) -> bool:
+    return _venv(home).exists() and any(entry.tool == TOOL for entry in read_manifest(home).tools)
 
 
 def install(
@@ -235,17 +258,37 @@ def scrubbed_env(home: Path, master_key: str, secret_values: Mapping[str, str]) 
         "LANG": "C.UTF-8",
         "LITELLM_LOCAL_MODEL_COST_MAP": "True",  # no cost-map download at start
         "LITELLM_MASTER_KEY": master_key,
+        "CONFIG_FILE_PATH": str(gateway_dir(home) / CONFIG_FILENAME),
     }
     env.update(secret_values)
     return env
 
 
-def _read_pid(home: Path) -> tuple[int, int] | None:
+def _read_record(home: Path) -> _Record | None:
     try:
         data = json.loads((gateway_dir(home) / PID_FILENAME).read_text(encoding="utf-8"))
-        return int(data["pid"]), int(data["port"])
-    except (OSError, ValueError, KeyError, TypeError):
+        started = data.get("started")
+        return _Record(int(data["pid"]), int(data["port"]), started if isinstance(started, str) else None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def process_start(pid: int) -> str | None:
+    """When the process began, as an opaque string; None when it is gone or a zombie. With the pid
+    it names one process, so a reused pid is not mistaken for the proxy."""
+    if sys.platform.startswith("linux"):
+        try:
+            text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        fields = text[text.rindex(")") + 2:].split()  # from field 3 (state); field 22 is the start time
+        return None if fields[0] == "Z" else f"{boot}:{fields[19]}"
+    result = subprocess.run(
+        ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+        env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
+    )
+    return result.stdout.strip() or None
 
 
 def _alive(pid: int) -> bool:
@@ -272,6 +315,18 @@ def _is_ours(pid: int, home: Path) -> bool:
     return str(_venv(home)) in command
 
 
+def _same_process(home: Path, record: _Record) -> bool:
+    """Our proxy, or the one a 0.9.0 state file points at (which may be stopped but never trusted)."""
+    if not _is_ours(record.pid, home):
+        return False
+    return record.started is None or process_start(record.pid) == record.started
+
+
+def _proxy_alive(home: Path, record: _Record) -> bool:
+    """Strict: the check that must pass before the master key is sent."""
+    return record.started is not None and _same_process(home, record)
+
+
 def _healthy(port: int) -> bool:
     try:
         with local_opener().open(f"http://{HOST}:{port}{HEALTH_PATH}", timeout=HEALTH_TIMEOUT_SECONDS) as response:
@@ -281,23 +336,84 @@ def _healthy(port: int) -> bool:
 
 
 def _clear_run_files(home: Path) -> None:
-    for name in (PID_FILENAME, KEY_FILENAME):
+    for name in (KEY_FILENAME, PID_FILENAME):
         (gateway_dir(home) / name).unlink(missing_ok=True)
 
 
+def _discard_dead(home: Path, record: _Record) -> None:
+    """Delete the key and state of a proxy that is gone, unless a new start has replaced them."""
+    if _read_record(home) == record:
+        _clear_run_files(home)
+
+
 def status(home: Path, healthy: Callable[[int], bool] = _healthy) -> Status:
+    """Whether our proxy runs. Removes the key and state files of one that has died."""
     _require_posix()
-    found = _read_pid(home)
-    if found is None or not _is_ours(found[0], home):
+    record = _read_record(home)
+    if record is not None and not _same_process(home, record):
+        _discard_dead(home, record)
+        record = None
+    if record is None:
         return Status(running=False, healthy=False, pid=None, port=None)
-    pid, port = found
-    return Status(running=True, healthy=healthy(port), pid=pid, port=port)
+    ok = record.started is not None and healthy(record.port)
+    return Status(running=True, healthy=ok, pid=record.pid, port=record.port)
 
 
-def _write_key(path: Path, key: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, KEY_FILE_MODE)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(key)
+def key_for(home: Path, host: str, port: int | None) -> tuple[str, Callable[[], bool]]:
+    """The master key for a request to host:port, and the check to run after connecting and before
+    sending anything. The proxy holds the port for its whole life, so if it is still alive after the
+    connect, the connection reached it."""
+    _require_posix()
+    record = _read_record(home)
+    if record is None or not _proxy_alive(home, record):
+        if record is not None and not _same_process(home, record):
+            _discard_dead(home, record)
+        raise GatewayError("the gateway is not running (is the gateway running? notostack gateway start)")
+    if (host, port) != (HOST, record.port):
+        raise GatewayError(f"refusing to send the gateway key to {host}:{port}; the gateway is {HOST}:{record.port}")
+    try:
+        key = (gateway_dir(home) / KEY_FILENAME).read_text(encoding="utf-8").strip()
+    except OSError:
+        raise GatewayError("no gateway key (is the gateway running?)") from None
+    return key, lambda: _read_record(home) == record and _proxy_alive(home, record)
+
+
+def _port_in_use(port: int) -> bool:
+    for family, host in ((socket.AF_INET, HOST), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as probe:
+                probe.settimeout(PROBE_TIMEOUT_SECONDS)
+                if probe.connect_ex((host, port)) == 0:
+                    return True
+        except OSError:
+            continue  # no IPv6 on this machine
+    return False
+
+
+def _claim_port(port: int) -> socket.socket:
+    """Bind and listen before any key exists, or refuse. Only 127.0.0.1 is bound; a server on ::1 is
+    a reason to refuse because "localhost" could reach it. SO_REUSEPORT is never set. SO_REUSEADDR
+    only allows a restart past old closed connections; it does not let anyone share a listener."""
+    refusal = (f"port {port} on this machine is in use by another program (another LiteLLM or a dev server?). "
+               "The gateway was not started; stop that program first")
+    if _port_in_use(port):
+        raise GatewayError(refusal)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((HOST, port))
+        listener.listen(LISTEN_BACKLOG)  # at once: a bound socket that is not listening can be shared
+    except OSError as exc:
+        listener.close()
+        raise GatewayError(f"{refusal} ({exc.strerror})") from None
+    return listener
+
+
+def _open_private(path: Path):
+    """A new file readable only by the user, whatever the umask or an older file's mode."""
+    path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE)
+    return os.fdopen(fd, "w", encoding="utf-8")
 
 
 def _log_tail(home: Path) -> str:
@@ -305,6 +421,22 @@ def _log_tail(home: Path) -> str:
         return (gateway_dir(home) / LOG_FILENAME).read_text(encoding="utf-8", errors="replace")[-LOG_TAIL_CHARS:]
     except OSError:
         return ""
+
+
+def _spawn(home: Path, listener: socket.socket, env: Mapping[str, str]) -> subprocess.Popen:
+    base, venv, fd = gateway_dir(home), _venv(home), listener.fileno()
+    with _open_private(base / LOG_FILENAME) as log:
+        return subprocess.Popen(
+            # The venv path is passed too, so the process is recognisable as ours in `ps` everywhere.
+            [str(_python(venv)), "-I", str(LAUNCHER), str(fd), str(venv)],
+            env=env,
+            cwd=base,  # LiteLLM loads a .env from its working directory
+            pass_fds=[fd],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
 
 
 def start(
@@ -317,46 +449,43 @@ def start(
     timeout: float = START_TIMEOUT_SECONDS,
     healthy: Callable[[int], bool] = _healthy,
 ) -> tuple[Status, GatewayConfig]:
-    """Write the config and a fresh master key, start the proxy, wait until it is healthy."""
+    """Claim the port, write the config and a fresh master key, start the proxy, wait until healthy."""
     _require_posix()
-    executable = _bin_dir(_venv(home)) / "litellm"
-    if not executable.exists():
+    if not (_bin_dir(_venv(home)) / "litellm").exists():
         raise GatewayError("the gateway is not installed")
     if status(home, healthy).running:
         raise GatewayError("the gateway is already running")
-    manifest = read_manifest(home)
-    rendered = render_config(catalog, profile, {entry.name for entry in manifest.secrets})
-    values = {}
-    for name in rendered.secrets:
-        value = get_secret(name)
-        if not value:
-            raise GatewayError(f"secret {name!r} is in the manifest but its backend returned nothing")
-        values[secret_env_name(name)] = value
+    _clear_run_files(home)
     base = gateway_dir(home)
-    atomic_write_text(base / CONFIG_FILENAME, json.dumps(rendered.config, indent=2) + "\n")
-    key = "sk-" + secrets.token_hex(32)
-    _write_key(base / KEY_FILENAME, key)
-    with open(base / LOG_FILENAME, "w", encoding="utf-8") as log:
-        process = subprocess.Popen(
-            # Run the console script through the venv's python: a shebang cannot hold a path with spaces.
-            [str(_python(_venv(home))), str(executable), "--config", str(base / CONFIG_FILENAME),
-             "--host", HOST, "--port", str(port)],
-            env=scrubbed_env(home, key, values),
-            cwd=base,  # LiteLLM loads a .env from its working directory
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    base.chmod(PRIVATE_DIR_MODE)
+    with _claim_port(port) as listener:
+        manifest = read_manifest(home)
+        rendered = render_config(catalog, profile, {entry.name for entry in manifest.secrets})
+        values = {}
+        for name in rendered.secrets:
+            value = get_secret(name)
+            if not value:
+                raise GatewayError(f"secret {name!r} is in the manifest but its backend returned nothing")
+            values[secret_env_name(name)] = value
+        atomic_write_text(base / CONFIG_FILENAME, json.dumps(rendered.config, indent=2) + "\n")
+        key = "sk-" + secrets.token_hex(32)
+        process = _spawn(home, listener, scrubbed_env(home, key, values))
+    # Our copy of the socket is closed now: only the launcher holds the port.
     _CHILDREN[process.pid] = process
-    atomic_write_text(base / PID_FILENAME, json.dumps({"pid": process.pid, "port": port}) + "\n")
+    record = _Record(process.pid, port, process_start(process.pid))
+    with _open_private(base / PID_FILENAME) as handle:  # state before key: a key never exists without it
+        json.dump({"pid": record.pid, "port": record.port, "started": record.started}, handle)
+    with _open_private(base / KEY_FILENAME) as handle:
+        handle.write(key)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        # Health first, then liveness: an answer counts only if our process is still there after it.
+        answered = healthy(port)
         if process.poll() is not None:
             _CHILDREN.pop(process.pid, None)
             _clear_run_files(home)
             raise GatewayError(f"the gateway exited with code {process.returncode}:\n{_log_tail(home)}")
-        if healthy(port):
+        if answered and _proxy_alive(home, record):
             return Status(running=True, healthy=True, pid=process.pid, port=port), rendered
         time.sleep(POLL_SECONDS)
     stop(home)
@@ -366,11 +495,12 @@ def start(
 def stop(home: Path, timeout: float = STOP_TIMEOUT_SECONDS) -> bool:
     """Stop the whole process group. False when nothing of ours was running."""
     _require_posix()
-    found = _read_pid(home)
-    if found is None or not _is_ours(found[0], home):
+    record = _read_record(home)
+    if record is None or not _same_process(home, record):
         _clear_run_files(home)
         return False
-    pid = found[0]
+    (gateway_dir(home) / KEY_FILENAME).unlink(missing_ok=True)  # before signalling: no new requests
+    pid = record.pid
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(pid, sig)

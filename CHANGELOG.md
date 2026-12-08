@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.9.1 - unreleased
+
+Fixed:
+
+- gateway: verify the serving process before sending credentials. `gateway start` refuses a port that is in use.
+- The `routing` block in `CLAUDE.md` suggests `notostack run` only when the catalog has a `local` or `free` model. Run `notostack install` again to refresh an installed block. A custom template can use `$run_advice`.
+- `notostack install` reports the gateway as installed, not installed or not offered on this OS, says "already present" for unchanged items, and names `manifest.json` among the changes.
+- `<home>/gateway` is mode 0700 and `proxy.log` 0600.
+- The description no longer claims a token saving: none has been measured.
+
+Upgrading: run `notostack gateway stop` before installing the new version.
+
 ## v0.9.0 - unreleased
 
 Phase 1 item 10: `install` and `uninstall`.

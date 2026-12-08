@@ -1,6 +1,6 @@
 # Chat pack (claude.ai)
 
-Advice for choosing a model and keeping chats small in the claude.ai chat. **It is advisory only.** No saving has been measured.
+Advice for choosing a model and keeping chats small in the claude.ai chat. **It is advisory only.** No saving has been measured, and the pack has not been tried inside claude.ai.
 
 ## What chat cannot do
 

@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-08, v0.9.1, a patch on v0.9.0 built from a real-machine acceptance test (DECISIONS ec to ei). Not merged to `main`, no tag; the v1.0.0 tag waits for the owner. Test count: 484 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-09, v0.9.2, the public beta documents release (DECISIONS ep). v0.9.1 passed a retest on one real Linux machine (DECISIONS en). No v1.0.0 until the owner decides; no token saving has been measured. Test count: 497 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 

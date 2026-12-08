@@ -479,6 +479,43 @@ class GatewayStepTests(Sandbox):
         code, _, _ = self.run_cli("install", tty=True, answers=())  # nothing left to ask
         self.assertEqual((code, self.asked), (0, []))
 
+    @POSIX_ONLY
+    def test_the_license_text_is_printed_before_the_flag_installs_anything(self):
+        text = f"License: {load_bundled_registry()[0].license}"
+        for tty in (False, True):
+            with self.subTest(tty=tty):
+                seen, fake = [], fake_uv()
+
+                def run(command, *args, **kwargs):
+                    seen.append(text in sys.stdout.getvalue())
+                    return fake(command, *args, **kwargs)
+
+                self.uv = run
+                argv = ("install", "--accept-license", "litellm") + (() if tty else ("--yes",))
+                code, out, err = self.run_cli(*argv, tty=tty, answers=("y", "y") if tty else ())
+                self.assertEqual(code, 0, err)
+                self.assertTrue(seen and seen[0], out)
+                self.assertEqual(out.count(text), 1)
+                self.assertNotIn("Accept this license", " ".join(self.asked))
+                self.uninstall()
+
+    @POSIX_ONLY
+    @OFFERS_GATEWAY
+    def test_the_license_text_is_printed_before_the_interactive_license_question(self):
+        text = f"License: {load_bundled_registry()[0].license}"
+        code, out, err = self.run_cli("install", tty=True, answers=("y", "y", "y", "n"))
+        self.assertEqual(code, 0, err)
+        self.assertIn(text, out)
+        self.assertEqual(self.asked[-1], "Accept this license? [y/N] ")
+        self.assertEqual(self.uv.calls, [])
+
+    def test_no_license_text_when_the_gateway_is_not_offered(self):
+        with mock.patch("notostack.setup_cli.GATEWAY_SUPPORTED", False):
+            self.assertNotIn("License:", self.install("--accept-license", "litellm"))
+        with OFFERS_GATEWAY:
+            self.assertNotIn("License:", self.install())
+            self.assertNotIn("License:", self.install("--dry-run", "--accept-license", "litellm"))
+
     def test_windows_skips_the_gateway(self):
         with mock.patch("notostack.setup_cli.GATEWAY_SUPPORTED", False):
             out = self.install("--accept-license", "litellm")

@@ -4,16 +4,59 @@ A command-line tool for Claude Code users: a deterministic model router with a l
 
 Savings depend on how much of your work goes through `notostack run` and subagents; your main Claude Code session is not routed. **No end-to-end saving has been measured.**
 
-Status: v0.9.1. Phase 0, the router and quota ledger, `notostack run` (route, call the model, record usage, including the Claude tiers), keyring secrets, the LiteLLM gateway (Linux and macOS), the subagent routing hook and the shared rules file. `version`, `doctor`, `consent`, `route`, `ledger`, `run`, `secret`, `gateway`, `install` and `uninstall` work.
+**Status: public beta (0.9.2).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet.
+
+- **Proven** by hand on one Linux x86_64 machine with Claude Code 2.1.339 (2026-12-09, on 0.9.1; 0.9.2 changes documents and what is printed about licenses only): the install script, `install` and `uninstall` against a real `~/.claude` (the files came back byte-identical), `route` and the ledger, the subagent hook in a live call, one Claude tier call, the gateway with a local Ollama model (`laptop` profile), its refusal of another program on port 4000, and secrets in Linux Secret Service and in the encrypted file.
+- **CI only:** the test suite on Linux, Windows and macOS (Python 3.10, 3.12, 3.14); the install scripts on Linux, macOS, Windows PowerShell 5.1 and pwsh; the gateway on macOS, with a stand-in proxy instead of LiteLLM.
+- **Not verified:** Claude Code on Windows or macOS; real LiteLLM on macOS; the `pc` gateway profile; any cloud free-tier provider with a real key; escalation into the Claude tiers (tested with stubs); macOS Keychain and Windows Credential Manager; the chat pack inside claude.ai.
+- **No token saving has been measured.**
+
+## Prerequisites
+
+- Linux, macOS or Windows, and `git`. The gateway needs Linux x86_64 or macOS arm64.
+- Python 3.10 or newer. uv downloads one if none is found.
+- [uv](https://docs.astral.sh/uv/): you do not need it in advance. The install script installs the pinned version if it is missing (on Linux and macOS that step needs `curl`).
+- Network access during installation.
+- Optional: [Ollama](https://ollama.com) for local models. Optional: [Claude Code](https://claude.com/claude-code) (`claude`, logged in), needed for the hook to matter and for the Claude tiers.
 
 ## Install
 
-From a clone of this repository:
+Linux and macOS:
 
 ```
-sh install.sh              # Linux and macOS
-powershell -ExecutionPolicy Bypass -File install.ps1   # Windows
+git clone https://github.com/Amir0234-afk/no-ones-ai-bundle.git
+cd no-ones-ai-bundle
+sh install.sh
+notostack install --dry-run
+notostack install
 ```
+
+Windows (PowerShell):
+
+```
+git clone https://github.com/Amir0234-afk/no-ones-ai-bundle.git
+cd no-ones-ai-bundle
+powershell -ExecutionPolicy Bypass -File install.ps1
+notostack install --dry-run
+notostack install
+```
+
+The script installs the `notostack` command. If your shell then cannot find it, add the PATH line the script printed. `notostack install` is the step that touches Claude Code, and it asks before each change:
+
+| What it changes | Where |
+|---|---|
+| one hook group that sets the model of subagent calls | `~/.claude/settings.json` |
+| one marked block of routing advice | `~/.claude/CLAUDE.md` |
+| the gateway, only with `--accept-license litellm` | `~/.notostack/gateway` (about 600 to 700 MB) |
+| a record of the above | `~/.notostack/manifest.json` |
+
+To undo everything, from the clone:
+
+```
+sh install.sh --uninstall          # Windows: powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+```
+
+That runs `notostack uninstall`, then removes the tool. uv stays. Your ledger and stored secrets are kept (see below).
 
 Both scripts print the plan and ask `[y/N]` before changing anything. They install the tool only: they do not edit `~/.claude` and do not run `notostack install`; they end by printing `next: notostack install --dry-run`. Options:
 
@@ -201,7 +244,7 @@ uv run python -m unittest discover -s tests
 - Only `~/.claude` is used. A Claude Code config directory set elsewhere is not detected.
 - The hook and the Claude tier adapter were verified against Claude Code 2.1.339 only, on Linux. A live stream-json call showed the hook firing on 2.1.339 and lowering a `sonnet` subagent to `haiku`; earlier proofs were on 2.1.337 and 2.1.335. Other Claude Code versions may behave differently, and the adapter only warns about them. Claude Code itself was not run on macOS or Windows; the hook and the adapter are tested there with a stub `claude` only.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
-- Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
+- Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting; the license text is still printed. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
 - Consent accepted by `notostack consent` alone is not persisted. The gateway install, through `notostack install`, records consent in its manifest entry.
 - `notostack install --accept-license TOOL` is repeatable; today the only tool is `litellm`. `notostack consent` still does not persist anything on its own.
 - The tool registry lists one tool, `litellm` 1.110.1. The CI wheel job checks that `tools.json`, `models.json`, `rules.json` and `providers.json` are in the installed wheel. It also checks `shared_rules.md` and both gateway lock files.
@@ -240,4 +283,4 @@ Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+notostack is MIT. See [LICENSE](LICENSE). The optional gateway and secrets parts install third-party packages under other licenses, including LGPL, MPL and ZPL ones: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

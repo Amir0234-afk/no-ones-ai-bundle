@@ -102,7 +102,7 @@ class LockTests(unittest.TestCase):
 
     def test_registry_entry(self):
         self.assertEqual((SPEC.tool, SPEC.pinned_version, SPEC.needs_node), ("litellm", "1.110.1", False))
-        self.assertIn("without the proprietary litellm-enterprise", SPEC.license)
+        self.assertIn("litellm-enterprise package is deliberately not installed", SPEC.license)
 
 
 class RenderConfigTests(unittest.TestCase):

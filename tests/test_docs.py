@@ -1,0 +1,128 @@
+"""The public docs must match the code, the locks and the version."""
+
+import argparse
+import importlib.util
+import re
+import shlex
+import unittest
+from pathlib import Path
+
+from notostack import __version__
+from notostack.cli import build_parser
+from notostack.registry import find_tool, load_bundled_registry
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def notices_script():
+    spec = importlib.util.spec_from_file_location("third_party_notices", ROOT / "scripts" / "third_party_notices.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def code_lines(text):
+    for block in re.findall(r"^```[a-z]*\n(.*?)^```", text, re.S | re.M):
+        yield from block.splitlines()
+
+
+def subparsers(parser):
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action.choices
+    return {}
+
+
+class ReadmeTests(unittest.TestCase):
+    def setUp(self):
+        self.readme = read("README.md")
+
+    def test_every_notostack_command_and_flag_exists(self):
+        checked = 0
+        for line in code_lines(self.readme):
+            command = line.split("#")[0].split("|")[-1].strip()
+            if not command.startswith("notostack "):
+                continue
+            words = shlex.split(command.replace("[", " ").replace("]", " ").replace("...", " "))[1:]
+            parser = build_parser()
+            while words and words[0] in subparsers(parser):
+                parser = subparsers(parser)[words.pop(0)]
+            self.assertNotEqual(parser.prog, "notostack", command)
+            known = {option for action in parser._actions for option in action.option_strings}
+            for word in words:
+                if word.startswith("--"):
+                    self.assertIn(word, known, command)
+            checked += 1
+        self.assertGreater(checked, 10)
+
+    def test_install_script_flags_exist(self):
+        script = read("install.sh")
+        for line in code_lines(self.readme):
+            command = line.split("#")[0].strip()
+            if command.startswith("sh install.sh"):
+                for flag in command.split()[2:]:
+                    self.assertIn(flag, script, command)
+
+    def test_clone_commands_match_the_project_url(self):
+        url = re.search(r'^Repository = "([^"]+)"', read("pyproject.toml"), re.M).group(1)
+        lines = [line.strip() for line in code_lines(self.readme)]
+        self.assertIn(f"git clone {url}.git", lines)
+        self.assertIn(f"cd {url.rsplit('/', 1)[1]}", lines)
+
+    def test_status_block_is_at_the_top(self):
+        top = self.readme[: self.readme.index("\n## Prerequisites")]
+        self.assertIn(f"**Status: public beta ({__version__}).**", top)
+        for words in ("Proven", "CI only", "Not verified", "No token saving has been measured"):
+            self.assertIn(words, top)
+
+    def test_no_claim_that_install_is_a_stub(self):
+        self.assertNotRegex(self.readme, r"`(un)?install`[^.]{0,40}\b(is|are) (a )?stubs?\b")
+
+
+class SecurityPolicyTests(unittest.TestCase):
+    def test_current_line_is_supported_and_old_one_is_not(self):
+        text = read("SECURITY.md")
+        line = ".".join(__version__.split(".")[:2])
+        self.assertIn(f"| {line}.x | yes |", text)
+        self.assertIn("| 0.1.x | no |", text)
+        self.assertIn("Report a vulnerability", text)
+
+
+class ChangelogTests(unittest.TestCase):
+    def test_current_version_is_first_and_older_ones_are_marked(self):
+        sections = re.split(r"^## ", read("CHANGELOG.md"), flags=re.M)[1:]
+        self.assertTrue(sections[0].startswith(f"v{__version__} "), sections[0][:20])
+        older = [s for s in sections[1:] if not s.startswith("v0.1.")]
+        self.assertGreaterEqual(len(older), 9)
+        for section in older:
+            self.assertIn("Internal milestone, not tagged.", section, section[:20])
+
+
+class LicenceTests(unittest.TestCase):
+    def test_notices_are_in_sync_with_the_locks(self):
+        script = notices_script()
+        licences = __import__("json").loads(read("scripts/licenses.json"))
+        found = script.pins()
+        self.assertEqual(sorted(licences), sorted(f"{n}=={v}" for n, v in found))
+        self.assertEqual(read("THIRD_PARTY_NOTICES.md"), script.render(found, licences))
+
+    def test_every_locked_package_is_listed(self):
+        text = read("THIRD_PARTY_NOTICES.md")
+        for lock in (ROOT / "src/notostack/data/gateway").glob("lock-*.txt"):
+            pins = re.findall(r"^([A-Za-z0-9][\w.-]*)==(\S+)", lock.read_text(encoding="utf-8"), re.M)
+            self.assertEqual(len(pins), 118)
+            for name, version in pins:
+                self.assertIn(f"| {re.sub(r'[-_.]+', '-', name).lower()} | {version} |", text)
+
+    def test_consent_text_names_the_non_mit_licences(self):
+        text = find_tool(load_bundled_registry(), "litellm").license
+        for words in ("LiteLLM is MIT", "LGPL", "MPL", "ZPL", "litellm-enterprise", "not installed"):
+            self.assertIn(words, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

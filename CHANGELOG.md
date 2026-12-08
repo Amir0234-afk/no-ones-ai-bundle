@@ -1,6 +1,19 @@
 # Changelog
 
+## v0.9.2 - public beta
+
+Documents and license information. No change in how routing, the hook or the gateway behave.
+
+- README: public beta status (what is proven, CI only and not verified), prerequisites, clone and install commands, what `install` changes and how to undo it.
+- `SECURITY.md`: 0.9.x is supported.
+- New `THIRD_PARTY_NOTICES.md`, generated from the lock files by `scripts/third_party_notices.py`.
+- The `litellm` license text now names the LGPL, MPL and ZPL packages the proxy installs, not only LiteLLM's MIT.
+- `notostack install` and `notostack consent` print that text even when `--accept-license` is passed.
+- Verified against Claude Code 2.1.339 (adapter call and subagent hook, Linux).
+
 ## v0.9.1 - unreleased
+
+Internal milestone, not tagged.
 
 Fixed:
 
@@ -9,11 +22,12 @@ Fixed:
 - `notostack install` reports the gateway as installed, not installed or not offered on this OS, says "already present" for unchanged items, and names `manifest.json` among the changes.
 - `<home>/gateway` is mode 0700 and `proxy.log` 0600.
 - The description no longer claims a token saving: none has been measured.
-- Verified against Claude Code 2.1.339 (adapter call and subagent hook, Linux).
 
 Upgrading: run `notostack gateway stop` before installing the new version.
 
 ## v0.9.0 - unreleased
+
+Internal milestone, not tagged.
 
 Phase 1 item 10: `install` and `uninstall`.
 
@@ -32,6 +46,8 @@ Changed:
 
 ## v0.8.0 - unreleased
 
+Internal milestone, not tagged.
+
 Phase 1 item 9: chat pack.
 
 Added:
@@ -42,6 +58,8 @@ Added:
 No product code changed. The files are not package data and are not in the wheel.
 
 ## v0.7.0 - unreleased
+
+Internal milestone, not tagged.
 
 Phase 1 item 8: Claude tier routing.
 
@@ -61,6 +79,8 @@ Verified: 3 real calls on Claude Code 2.1.337 on Linux (DECISIONS cy), including
 
 ## v0.6.1 - unreleased
 
+Internal milestone, not tagged.
+
 Fix release for CI failures found on `origin/phase1` (run 47111909049). Not a roadmap item.
 
 Fixed:
@@ -71,6 +91,8 @@ Fixed:
 - CI: the `install` job reads the expected version from `pyproject.toml` instead of a hard-coded `0.1.0`. The wheel check now also asserts `shared_rules.md`.
 
 ## v0.6.0 - unreleased
+
+Internal milestone, not tagged.
 
 Phase 1 item 5: shared rules file.
 
@@ -85,6 +107,8 @@ Changed:
 - An unknown or malformed placeholder in the template is an error before anything is written.
 
 ## v0.5.0 - unreleased
+
+Internal milestone, not tagged.
 
 Phase 1 item 4: hooks and the CLAUDE.md fallback.
 
@@ -107,6 +131,8 @@ Safety:
 - Uninstall removes only hook groups equal to the recorded one. It deletes the event array, the `hooks` key or the file only if notostack created it and it is empty.
 
 ## v0.4.0 - unreleased
+
+Internal milestone, not tagged.
 
 Phase 1 item 3: LiteLLM gateway.
 
@@ -134,6 +160,8 @@ Security:
 
 ## v0.3.0 - unreleased
 
+Internal milestone, not tagged.
+
 Phase 1 item 2: keyring secrets.
 
 Added:
@@ -149,6 +177,8 @@ Security:
 - Backend errors are reported by exception type only, so a backend message cannot echo a value.
 
 ## v0.2.0 - unreleased
+
+Internal milestone, not tagged.
 
 Phase 1 item 1: automatic ledger recording.
 

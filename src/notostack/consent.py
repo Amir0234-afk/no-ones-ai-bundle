@@ -39,10 +39,13 @@ def record_consent(manifest: Manifest, spec: ToolSpec, when: datetime) -> Manife
     return replace(manifest, tools=(*manifest.tools, entry))
 
 
-def _prompt(spec: ToolSpec, ask: Ask, write: Write) -> bool:
+def _show(spec: ToolSpec, write: Write) -> None:
     write(f"Tool:    {spec.tool} {spec.pinned_version}")
     write(f"License: {spec.license}")
     write(f"URL:     {spec.license_url}")
+
+
+def _prompt(ask: Ask) -> bool:
     try:
         answer = ask(PROMPT_TEXT)
     except EOFError:
@@ -61,12 +64,10 @@ def grant_consent(
 ) -> tuple[Manifest, bool]:
     if has_consent(manifest, spec.tool, spec.pinned_version):
         return manifest, True
-    if spec.tool in accepted:
-        granted = True
-    elif ask is None:
-        granted = False
-    else:
-        granted = _prompt(spec, ask, write)
+    flagged = spec.tool in accepted
+    if flagged or ask is not None:
+        _show(spec, write)  # an acceptance flag skips the question, never the text
+    granted = flagged or (ask is not None and _prompt(ask))
     if not granted:
         return manifest, False
     return record_consent(manifest, spec, clock()), True

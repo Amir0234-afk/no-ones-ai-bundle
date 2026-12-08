@@ -9,6 +9,7 @@ Fixed:
 - `notostack install` reports the gateway as installed, not installed or not offered on this OS, says "already present" for unchanged items, and names `manifest.json` among the changes.
 - `<home>/gateway` is mode 0700 and `proxy.log` 0600.
 - The description no longer claims a token saving: none has been measured.
+- Verified against Claude Code 2.1.339 (adapter call and subagent hook, Linux).
 
 Upgrading: run `notostack gateway stop` before installing the new version.
 

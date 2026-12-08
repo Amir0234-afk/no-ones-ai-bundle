@@ -53,7 +53,7 @@ def result_json(result="ok", models=("claude-haiku-5-5",), cost=0.0284, **overri
 
 
 class Stub:
-    def __init__(self, directory, stdout, exit_code=0, version="2.1.337 (Claude Code)", version_exit=0, sleep=0):
+    def __init__(self, directory, stdout, exit_code=0, version="2.1.339 (Claude Code)", version_exit=0, sleep=0):
         self.directory = Path(directory)
         self.script = self.directory / "stub_claude.py"
         self.script.write_text(STUB_SOURCE.format(

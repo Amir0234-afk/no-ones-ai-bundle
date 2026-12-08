@@ -18,7 +18,7 @@ from notostack.adapters import REQUEST_TIMEOUT_SECONDS, Adapter, AdapterError, C
 from notostack.ledger import Warn, warn_stderr
 
 # The Claude Code version this adapter and the routing hook were verified against (DECISIONS ck).
-CLAUDE_CODE_VERSION = "2.1.337"
+CLAUDE_CODE_VERSION = "2.1.339"
 CLAUDE_COMMAND = ("claude",)
 WORKDIR_NAME = "claude"
 LANG_VALUE = "C.UTF-8"

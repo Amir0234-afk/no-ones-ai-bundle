@@ -39,7 +39,7 @@ class ClaudeAdapterTests(unittest.TestCase):
         return stub, adapter
 
     def test_version_constant(self):
-        self.assertEqual(CLAUDE_CODE_VERSION, "2.1.337")
+        self.assertEqual(CLAUDE_CODE_VERSION, "2.1.339")
 
     def test_success_is_parsed(self):
         stub, adapter = self.adapter(result_json("renamed", cost=0.0123))

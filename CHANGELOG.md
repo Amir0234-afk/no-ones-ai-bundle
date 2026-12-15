@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.9.3 - 2026-12-15, patch
+## v0.9.3 - 2026-12-16, patch
+
+Merged to `main` as 0fc927f and tagged `v0.9.3`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49625759354) and on `main` (https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49634688217). No GitHub Release.
 
 Fixes found by installing from a fresh clone of `main`. No change to routing, the hook or the gateway.
 

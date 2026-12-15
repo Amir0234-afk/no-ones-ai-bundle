@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-15, v0.9.3, a patch on the v0.9.2 public beta (bf4c532, tag `v0.9.2`; DECISIONS ep, er, es). v0.9.1 passed a retest on one real Linux machine (DECISIONS en). No v1.0.0 until the owner decides; no token saving has been measured. Test count: 499 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-16, v0.9.3, released: merge commit 0fc927f on `main`, tag `v0.9.3`, a patch on the v0.9.2 public beta (bf4c532, tag `v0.9.2`; DECISIONS ep, er, es, et). Chapter closed: see section 13. v0.9.1 passed a retest on one real Linux machine (DECISIONS en). No v1.0.0 until the owner decides; no token saving has been measured. Test count: 499 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -55,6 +55,7 @@ Proven today: a deterministic model router with a local quota ledger, a hook tha
 | Phase 1 item 9: chat pack (`chat/README.md`, `chat/project-instructions.md`) | v0.8.0, committed on `phase1` (6353cbf) and pushed. **CI green, 14 of 14 jobs:** https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47705018076. Advice for claude.ai, advisory only, no product code (DECISIONS df to dh). States plainly that chat cannot read `CLAUDE.md` or run local tools, hooks or `notostack`. The model-choice table is checked against the router by a test, so it cannot drift from `rules.json`. The files are not package data and are not in the wheel. |
 | Phase 1 item 10: wire `install` and `uninstall` (`setup_cli`, installer scripts) | v0.9.0, committed on `phase1` (cb22944, with a Windows test fix in 4ed77f3) and pushed. **CI green, 14 of 14 jobs:** https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47797960778 (1 of 3 fix cycles; the first run, 47797078228, failed on four Windows tests that did not pin `GATEWAY_SUPPORTED`, DECISIONS dw). Design DECISIONS di to dq, owner answers dr, observation of Claude Code's rewrite ds, layout limit dt, build du. `install` shows a diff per item and asks one at a time (`--yes` applies, never accepts a license; no terminal and no `--yes` exits 1); it edits only `~/.claude/settings.json` (one hook group), `~/.claude/CLAUDE.md` (one block) and, with `--accept-license litellm`, `<home>/gateway`. `install` is idempotent on the files: an identical group or block already present is adopted into the manifest, not added twice (DECISIONS dv). `uninstall` reverses the manifest, keeps secrets unless `--purge-secrets`, asks once. Installer scripts: `--secrets`/`-Secrets`, next-step line, `notostack uninstall --yes` before `uv tool uninstall`. Round trips tested byte for byte in throwaway homes only, including a `settings.json` rewritten the way real Claude Code 2.1.337 does it (observed in a throwaway HOME: 2-space indent, non-ASCII kept, final newline added, keys reordered). Never run against the real `~/.claude`, `~/.notostack` or the real tool install. `install.ps1 -Secrets` and shellcheck were not run locally (CI runs them). |
 | Phase 1 close (Step 5) | Self-audit in section 10; the "Done when" run repeated on the final tree (DECISIONS dy); README Known limits consolidated; test count and status updated. Closed by v0.9.2 (next row). |
+| Release v0.9.3 (patch) | 2026-12-16. Fix commit d0ca22b on `phase1` (CI green 14 of 14: https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49625759354), merged to `main` with `--no-ff` as 0fc927f6366cfccd4dcb22b86d0ae4585759c648 (CI green 14 of 14: https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49634688217); annotated tag `v0.9.3`; no GitHub Release. macOS jobs that never got a runner were rerun. |
 | Release v0.9.2 (public beta) | 2026-12-15. `phase1` merged to `main` with `--no-ff` merge commit bf4c53298fda7a80882ec90862c9aaf2aede1e09; annotated tag `v0.9.2` on it; no GitHub Release. **CI on `main` green, 14 of 14 jobs:** https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49611047933 (three macOS jobs never got a runner and were rerun). Earlier versions (0.2.0 to 0.9.1) stay untagged internal milestones. No v1.0.0. |
 | Phase 1 remaining | Nothing on the roadmap. The owner decides the v1.0.0 tag. RTK (DECISIONS bw) and code-review-graph (DECISIONS cb, confirmed by the owner 2026-12-06) were evaluated and rejected for V1. Neither produced a version. |
 | Phase 1 "Done when" | **Repeated on the final tree (4ed77f3), Linux, 2026-12-07 (DECISIONS dy):** `notostack install --yes --accept-license litellm` into a throwaway home, `gateway start`, `run --task-type trivial` answered by `qwen-gw` (`ollama_chat/qwen2.5:0.5b`, 38 tokens), `run --task-type edit --size 40000` ran as `claude-haiku-5-5` (6 tokens, 0.00049 USD list-price estimate), both in the ledger, `gateway stop` left nothing running, `uninstall --yes` left the throwaway `.claude` byte-identical. First proven earlier (DECISIONS cy): a task routed to the local model returned a result and the ledger recorded it, and a Claude tier call logged the model that actually ran. Not yet proven on macOS or Windows (the gateway is unsupported on Windows). v1.0.0 and tags wait for the owner, for item 10, and for this run to be repeated on the final tree. |
@@ -287,8 +288,64 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
-Phase 1 order, from section 7 (items 1 to 5 and 8 to 10 committed and pushed as v0.2.0 to v0.9.0, with the v0.6.1 fix release; the Phase 1 close is on disk):
-Items 8 (Claude tier routing, v0.7.0), 9 (chat pack, v0.8.0) and 10 (`install` and `uninstall`, v0.9.0) are done. Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb). O13 is closed (DECISIONS cm).
-10. Wire `install` and `uninstall` (v0.9.0, done).
+Phase 1 is complete on the roadmap and released as the public beta v0.9.2, with the patch v0.9.3. The v1.0.0 tag is the owner's decision (criteria in section 13). Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb). O13 is closed (DECISIONS cm). The backlog in priority order is in section 13.4.
 
-Phase 1 is complete on the roadmap. The v1.0.0 tag is the owner's decision.
+## 13. Chapter close handover (2026-12-16, v0.9.3)
+
+### 13.1 Released and installed
+
+- Released: tag `v0.9.2` (public beta, merge commit bf4c532) and `v0.9.3` (patch, merge commit 0fc927f). Versions 0.2.0 to 0.9.1 are internal milestones and have no tag. No GitHub Release. Not on PyPI.
+- Installed on the owner's machine: the `notostack` tool and one `PreToolUse` hook group in `~/.claude/settings.json`, recorded in `~/.notostack/manifest.json`. No CLAUDE.md block, no gateway, no stored secrets.
+- Undo: `notostack uninstall --yes && uv tool uninstall notostack && rm -rf ~/.notostack`. From a clone: `sh install.sh --uninstall`.
+
+### 13.2 What is proven
+
+| Level | What |
+|---|---|
+| Proven by hand (one Linux x86_64 machine, Claude Code 2.1.339, 2026-12-09 and 2026-12-15) | install script and tool install; `install` and `uninstall` against a real `~/.claude` (byte-identical round trip); `route` and ledger; the subagent hook in a live call (lowers `sonnet` to `haiku`); one Claude tier call through `run`; the gateway with LiteLLM 1.110.1 and a local Ollama model (`laptop`); refusal of another program on port 4000 (three attack replays, zero bytes received); secrets in Linux Secret Service and in the encrypted file; escalation from a failed local model to a free-tier slot; failure paths (corrupt and newer ledger, missing key file, busy port, bad hook home); README install and undo commands from a fresh clone in a throwaway home |
+| CI only | test suite on Linux, Windows and macOS (Python 3.10, 3.12, 3.14); install scripts on Linux, macOS, Windows PowerShell 5.1 and pwsh; gateway lifecycle and port checks on macOS with a stand-in proxy |
+| Stub only | escalation into the Claude tiers; a model mismatch and a real `is_error` result; cloud free-tier providers (no real key ever used); native keychain backends other than Linux Secret Service |
+| Unverified | Claude Code on Windows and macOS; real LiteLLM on macOS; the `pc` profile (llama-swap); macOS Keychain and Windows Credential Manager; the chat pack inside claude.ai; auto mode with the hook; no token saving has been measured |
+
+### 13.3 Known limits
+
+The full list is README "Known limits". The ones that matter most:
+
+- The hook only touches subagent calls. The main Claude Code session is never routed, and usage outside `notostack run` and subagents is not seen by the ledger.
+- The default catalog has only the Claude tiers; `local` and `free` models exist only if the user adds them to `<home>/models.json`. The routing thresholds are untuned defaults.
+- The gateway runs on Linux x86_64 and macOS arm64 only (O12). Its protections stop a program that grabs port 4000, not another program running as the same user.
+- The tool is verified against one Claude Code version (2.1.339). Claude Code updates itself, so the pin goes stale; the adapter only warns.
+- `uv tool install` fetches `uv_build` by version, not by hash; the `secrets` extra is pinned by exact version only. The gateway tree is hash-locked.
+- A rewrite of `settings.json` by Claude Code between install and uninstall leaves the bytes different from the original (the data is the same).
+
+### 13.4 Open backlog, in priority order
+
+1. v0.9.4 (small, from the 2026-12-09 retest and the visitor run; DECISIONS eo, eu): `install --yes` per-item flags (hook only); the CLAUDE.md block should list only tiers that exist; say in the README that a hook with a missing `--home` still routes with shipped rules; more `doctor` checks (Claude Code version, gateway); document the `*.lock` files; note that uv's own installer prints its own messages.
+2. Value measurement: decide how to measure a saving on real work (see 13.5, condition 2). This is the largest open question.
+3. Real macOS and `pc` runs (13.5, conditions 3 to 5).
+4. O7: the npm `notistack` name risk, to settle before any announcement or PyPI upload.
+5. O12: the Windows gateway, only if a Windows lock can be built and tested on `windows-latest`.
+6. O9: context-mode ELv2 licence review, before context-mode joins any phase.
+7. PyPI publication (check that https://pypi.org/pypi/notostack/json returns 404 first).
+8. A GitHub Release (none exists; tags only).
+9. Phase 1.x: Codex CLI integration, CLI-Anything skill, output-prose layer, sub-agents with own context, symlinked shared rules, more gateways and local servers, ccusage integration.
+
+### 13.5 Criteria for v1.0.0
+
+All of these, each checkable:
+
+1. Real use: installed on the owner's real Claude Code setup for at least 4 weeks, with no open data-loss or security bug.
+2. Value: either (a) one measured saving, a before and after comparison on the same set of tasks with token and cost numbers recorded in DECISIONS, or (b) an explicit owner decision in DECISIONS that stable plumbing is the product, with the README headline saying so.
+3. macOS gateway run for real: LiteLLM 1.110.1 on macOS arm64 passes the live handoff check of DECISIONS ek.
+4. The `pc` profile (llama-swap) run once for real, with one `run` answered through it.
+5. Claude Code on macOS or Windows run once with the hook, or the README says plainly that the hook is verified on Linux only.
+6. The Claude Code version constant matches the Claude Code in use at the time of the tag, and the hook and adapter were rechecked on it.
+7. CI is green on every job on the tag commit, and the fresh-visitor check (clone, README commands, undo) is repeated on it.
+8. O7 is settled (keep or rename) and the backlog items in 13.4 numbered 1 are closed or consciously deferred.
+
+### 13.6 Health checks
+
+- `notostack doctor`: environment and PATH
+- `notostack ledger show`: what the ledger recorded
+- `notostack gateway status`: `not running` (exit 1) is the normal state when no gateway is installed or started
+- `notostack uninstall --dry-run`: what notostack currently owns in `~/.claude`

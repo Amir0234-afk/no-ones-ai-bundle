@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.9.2 - public beta
+## v0.9.2 - 2026-12-15, public beta
+
+Merged to `main` as bf4c532 and tagged `v0.9.2`. CI on `main` green, 14 of 14 jobs: https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49611047933. No GitHub Release.
 
 Documents and license information. No change in how routing, the hook or the gateway behave.
 

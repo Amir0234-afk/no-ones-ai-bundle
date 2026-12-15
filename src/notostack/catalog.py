@@ -7,9 +7,13 @@ from typing import Any
 
 TIERS = ("local", "free", "haiku", "sonnet", "opus")
 TASK_TYPES = ("trivial", "explain", "edit", "debug", "review", "refactor", "design")
+CLAUDE_TIERS = ("haiku", "sonnet", "opus")
+RULES_SECTIONS = frozenset({"rules", "subagents"})
+# Key in the subagents table for every subagent type it does not name.
+OTHER_SUBAGENTS = "*"
 MODELS_FILENAME = "models.json"
 RULES_FILENAME = "rules.json"
-MODEL_FIELDS = frozenset({"id", "tier", "provider", "context_tokens", "limits"})
+MODEL_FIELDS = frozenset({"id", "tier", "provider", "context_tokens", "limits", "upstream", "secret"})
 MODEL_REQUIRED = frozenset({"id", "tier", "provider"})
 LIMIT_FIELDS = frozenset({"requests_per_window", "tokens_per_window", "window_seconds"})
 RULE_FIELDS = frozenset({"id", "task_type", "max_size_tokens", "min_tier"})
@@ -36,6 +40,9 @@ class Model:
     provider: str
     context_tokens: int | None
     limits: Limits | None
+    # Gateway only: the model name upstream (LiteLLM form for free APIs) and the secret holding its API key.
+    upstream: str | None = None
+    secret: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +109,8 @@ def _parse_model(value: Any, index: int) -> Model:
         provider=_text(entry["provider"], f"{where}.provider"),
         context_tokens=_optional_int(entry, "context_tokens", where, 1),
         limits=limits,
+        upstream=_text(entry["upstream"], f"{where}.upstream") if "upstream" in entry else None,
+        secret=_text(entry["secret"], f"{where}.secret") if "secret" in entry else None,
     )
 
 
@@ -122,11 +131,15 @@ def _parse_rule(value: Any, index: int) -> Rule:
     )
 
 
-def _parse_list(text: str, source: str) -> list[Any]:
+def _load_json(text: str, source: str) -> Any:
     try:
-        data = json.loads(text)
+        return json.loads(text)
     except json.JSONDecodeError as exc:
         raise CatalogError(f"{source}: invalid JSON: {exc}") from exc
+
+
+def _parse_list(text: str, source: str) -> list[Any]:
+    data = _load_json(text, source)
     if not isinstance(data, list):
         raise CatalogError(f"{source}: top level must be a list")
     return data
@@ -152,8 +165,33 @@ def parse_models(text: str, source: str = MODELS_FILENAME) -> tuple[Model, ...]:
     return models
 
 
+def _rules_sections(text: str, source: str) -> tuple[list[Any], Any]:
+    """rules.json is {"rules": [...], "subagents": {...}}. A bare list (v0.1 to v0.4) is rules only."""
+    data = _load_json(text, source)
+    if isinstance(data, list):
+        return data, None
+    if not isinstance(data, dict) or data.keys() != RULES_SECTIONS:
+        raise CatalogError(f"{source}: top level must be a list of rules or an object with {sorted(RULES_SECTIONS)}")
+    if not isinstance(data["rules"], list):
+        raise CatalogError(f"{source}: rules must be a list")
+    return data["rules"], data["subagents"]
+
+
+def parse_subagents(text: str, source: str = RULES_FILENAME) -> dict[str, str] | None:
+    """The subagent type to task type table, or None when the file is the old bare list."""
+    table = _rules_sections(text, source)[1]
+    if table is None:
+        return None
+    if not isinstance(table, dict) or OTHER_SUBAGENTS not in table:
+        raise CatalogError(f"{source}: subagents must be an object with a {OTHER_SUBAGENTS!r} entry")
+    for name, task_type in table.items():
+        if task_type not in TASK_TYPES:
+            raise CatalogError(f"{source}: subagents.{name} must be one of {list(TASK_TYPES)}, got {task_type!r}")
+    return dict(table)
+
+
 def parse_rules(text: str, warn: Warn, source: str = RULES_FILENAME) -> tuple[Rule, ...]:
-    entries = _parse_list(text, source)
+    entries = _rules_sections(text, source)[0]
     try:
         rules = tuple(_parse_rule(entry, index) for index, entry in enumerate(entries))
     except CatalogError as exc:
@@ -166,7 +204,7 @@ def parse_rules(text: str, warn: Warn, source: str = RULES_FILENAME) -> tuple[Ru
     return rules
 
 
-def _read_data(home: Path, filename: str) -> tuple[str, str]:
+def read_data(home: Path, filename: str) -> tuple[str, str]:
     override = home / filename
     try:
         if override.exists():
@@ -178,10 +216,19 @@ def _read_data(home: Path, filename: str) -> tuple[str, str]:
 
 
 def load_models(home: Path) -> tuple[Model, ...]:
-    text, source = _read_data(home, MODELS_FILENAME)
+    text, source = read_data(home, MODELS_FILENAME)
     return parse_models(text, source)
 
 
 def load_rules(home: Path, warn: Warn) -> tuple[Rule, ...]:
-    text, source = _read_data(home, RULES_FILENAME)
+    text, source = read_data(home, RULES_FILENAME)
     return parse_rules(text, warn, source)
+
+
+def load_subagents(home: Path) -> dict[str, str]:
+    """From <home>/rules.json, or the shipped table when that file is the old bare list."""
+    text, source = read_data(home, RULES_FILENAME)
+    table = parse_subagents(text, source)
+    if table is None:
+        table = parse_subagents(files("notostack").joinpath("data", RULES_FILENAME).read_text(encoding="utf-8"))
+    return table

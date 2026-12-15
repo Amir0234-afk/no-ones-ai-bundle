@@ -27,6 +27,10 @@ The target is 80% overall and per new file.
 - `wheel`: builds the wheel on ubuntu-latest and checks the package data.
 - `install`: a real install, reinstall and uninstall round trip on ubuntu, macos and Windows (PowerShell 5.1 and pwsh).
 
+## Third-party notices
+
+`THIRD_PARTY_NOTICES.md` is generated. After changing a pin, run `python scripts/third_party_notices.py --fetch` (it asks PyPI for the new licences), check them, and commit both files. A test fails otherwise.
+
 ## Rules
 
 - No new dependencies and no network in core logic.

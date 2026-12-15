@@ -7,6 +7,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
+from unittest import mock
+
+from notostack.adapters import AdapterError, Completion
 from notostack.cli import Context, main
 
 NOW = 1_700_000_000.0
@@ -213,6 +216,63 @@ class LedgerCommandTests(unittest.TestCase):
         for argv in (["ledger"], ["ledger", "record"], ["ledger", "record", "--model", "a", "--requests", "-1"]):
             with self.subTest(argv=argv):
                 self.assertEqual(run(self.home, argv)[0], 2)
+
+
+class RunCommandTests(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.home = self._dir.name
+        write(self.home, "models.json", MODELS)
+
+    def tearDown(self):
+        self._dir.cleanup()
+
+    def run_with(self, adapters, argv, stdin=""):
+        context = Context(
+            is_tty=lambda: False, ask=input, registry=lambda: (), environment=lambda t: None,
+            clock=lambda: datetime.now(timezone.utc), home=lambda: Path(self.home), epoch=lambda: NOW,
+            adapters=lambda home: adapters,
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err), mock.patch("sys.stdin", io.StringIO(stdin)):
+            try:
+                code = main(argv, context)
+            except SystemExit as exc:
+                code = exc.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_run_prints_text_and_records(self):
+        adapters = {"ollama": lambda m, p: Completion(text="hello", model="loc:7b", tokens=9)}
+        code, out, err = self.run_with(adapters, ["run", "--task-type", "trivial", "say hi"])
+        self.assertEqual((code, out), (0, "hello\n"))
+        self.assertIn("ran as loc:7b, 9 tokens", err)
+        usage = json.loads(run(self.home, ["ledger", "show", "--json"])[1])["models"]["loc"]
+        self.assertEqual((usage["requests"], usage["tokens"]), (1, 9))
+
+    def test_run_json_and_stdin(self):
+        adapters = {"ollama": lambda m, p: Completion(text=p.upper(), model=m, tokens=1)}
+        code, out, _ = self.run_with(adapters, ["run", "--task-type", "trivial", "--json", "-"], stdin="abc")
+        payload = json.loads(out)
+        self.assertEqual((code, payload["text"], payload["tier"]), (0, "ABC", "local"))
+        self.assertEqual(payload["attempts"], [{"tier": "local", "model": "loc", "error": None}])
+
+    def test_run_failure_exits_1_with_attempts(self):
+        def down(model_id, prompt):
+            raise AdapterError("down")
+
+        adapters = {"ollama": down, "anthropic": down}
+        code, out, err = self.run_with(adapters, ["run", "--task-type", "trivial", "--json", "x"])
+        self.assertEqual(code, 1)
+        self.assertEqual([a["tier"] for a in json.loads(out)["attempts"]], ["local", "haiku"])
+        self.assertIn("failed", err)
+
+    def test_run_exit_codes(self):
+        self.assertEqual(self.run_with({}, ["run", "--task-type", "trivial", "  "])[0], 2)
+        self.assertEqual(self.run_with({}, ["run", "--task-type", "poetry", "x"])[0], 2)
+        code, out, _ = self.run_with({}, ["run", "--task-type", "design", "--json", "x"])
+        self.assertEqual((code, json.loads(out)["error"]), (3, "no_route"))
+        write(self.home, "models.json", "broken")
+        self.assertEqual(self.run_with({}, ["run", "--task-type", "trivial", "x"])[0], 1)
 
 
 if __name__ == "__main__":

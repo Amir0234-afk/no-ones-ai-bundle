@@ -4,14 +4,28 @@
 
 | Module | Role |
 |---|---|
-| `catalog.py` | Loads and validates `models.json` and `rules.json` (shipped or override). Defines tiers, task types, `Model`, `Rule`, `CatalogError`. |
+| `catalog.py` | Loads and validates `models.json` and `rules.json` (shipped or override), including the `subagents` table (`load_subagents`). Defines tiers, `CLAUDE_TIERS`, task types, `Model`, `Rule`, `CatalogError`. |
 | `fileio.py` | `file_lock` (OS lock on a sidecar file), `atomic_write_text`, `replace_with_retry`, `LockTimeout`. |
-| `ledger.py` | Ledger types, `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
+| `ledger.py` | Ledger types (schema 2: `cost_usd`, `last_model`; `LedgerTooNew` for a newer file), `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure: no I/O. |
-| `routing_cli.py` | The `route` and `ledger` argparse commands and their exit-code handling. |
+| `adapters.py` | Provider adapters. An adapter is a callable `(model_id, prompt) -> Completion`. It raises `AdapterError`, which carries the response headers when the provider answered and `None` when nothing answered. `openai_compatible(base_url, api_key_file=None)` serves Ollama and the LiteLLM gateway. It sends a Bearer key read from the file on each call. For `gateway/master.key` the key comes from `gateway.key_for` and the connection is checked after `connect()` and before the first byte (`_CheckedConnection`). It reports the actual model from `x-litellm-model-name`. `load_providers` reads `providers.json` and accepts localhost URLs only, and a key file only as a plain relative path inside the home (no root, drive or `..`, in POSIX or Windows spelling, on every OS). `local_opener` ignores environment proxies and redirects. |
+| `claude_adapter.py` | The Claude tier adapter, `claude_cli(home)`, registered by `build_adapters` for the provider `anthropic`. Runs `claude -p` with the prompt on stdin, no tools and a scrubbed environment in `<home>/claude`. `parse_result` turns the JSON into a `Completion` (models from `modelUsage`, cost from `total_cost_usd`) or raises `AdapterError`. Warns on a model mismatch and on a `claude` version other than `CLAUDE_CODE_VERSION`. A failure that still carried usage is raised with `AdapterError.completion`, so the runner counts it. |
+| `runner.py` | `run_task`: route, call the adapter, record in the ledger (requests, tokens, cost and the model that ran), escalate with `next_tier` on failure, at most `DEFAULT_MAX_ATTEMPTS` (3) calls. `TaskFailed`, `RunResult`, `Attempt`. |
+| `routing_cli.py` | The `route`, `ledger` and `run` argparse commands and their exit-code handling. |
+| `secretstore.py` | Secrets. `select_backend` picks the highest-priority native `keyring.backends.*` backend (never fail, null, chainer or plaintext), else `open_file_backend` (`keyrings.cryptfile` at `<home>/secrets.cfg`). `set_secret`, `get_secret`, `delete_secret`, `list_secrets`. Imports `keyring` only inside functions. |
+| `secrets_cli.py` | The `secret set`, `secret delete` and `secret list` commands. |
+| `gateway.py` | LiteLLM gateway. `install`/`uninstall` (consent, `<home>/gateway/venv` from a shipped hash lock, `.pth` refusal, binary removal, manifest entry), `render_config` (catalog plus manifest secrets, per profile), `start`/`stop`/`status` (binds 127.0.0.1 itself, scrubbed env, fresh master key, own process group), `key_for` (the key plus the check that the recorded process is still alive). |
+| `gateway_launcher.py` | Run by the gateway venv's python: serves LiteLLM's app with uvicorn on the inherited socket and keeps a duplicate so the port stays taken until the process ends. Pins `LITELLM_VERSION` and the app it imports. |
+| `gateway_cli.py` | The `gateway start`, `gateway stop` and `gateway status` commands. |
+| `hook_handler.py` | Claude Code `PreToolUse` hook, run as `python -m notostack.hook_handler --home <home>`. `HANDLERS` maps tool name to handler, and the installed matcher is built from its keys. `route_subagent` sets or lowers an `Agent` call's model to the routed Claude tier. Fails open. |
+| `claude_hooks.py` | `install`/`uninstall` of the hook group in `~/.claude/settings.json` (exact-match removal, containers removed only if created). |
+| `shared_rules.py` | The shared rules file. `render` fills the template `data/shared_rules.md` (or `<home>/shared_rules.md`) from `rules.json`. `TARGETS` lists where copies go (the Claude Code `CLAUDE.md` block `routing`). `install`/`uninstall` write and remove the copies as marked blocks, tracked in the manifest `blocks`. |
+| `setup_cli.py` | `install` and `uninstall`. Plans each change as a diff (`claude_hooks.plan_hook`, the rendered CLAUDE.md block), asks per item or applies with `--yes`, calls the pieces' own `install`, and on uninstall calls them in reverse order (`gateway`, `shared_rules`, `claude_hooks`), then deletes an empty manifest and `<home>`. `GATEWAY_SUPPORTED` is false on Windows. |
 | `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
 
-Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0.
+`chat/` at the repository root is text only (README and Project instructions for claude.ai). It is not part of the package, and `tests/test_chat_pack.py` checks its model table against the router.
+
+Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
 
 ## Data flow
 
@@ -21,6 +35,36 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 2. `routing_cli` loads the catalog and rules from `<home>` or the shipped data (`catalog`), and the ledger with `load_ledger`. A corrupt ledger gives a warning and an empty in-memory ledger. Nothing is written.
 3. `router.route` finds the first matching rule, walks tiers upward from its minimum tier, and picks the model with the best remaining budget (`ledger.remaining`).
 4. The result is printed. `NoRoute` exits 3, other errors exit 1.
+
+`run`:
+
+1. `cli.main` parses arguments. The prompt comes from the argument or stdin (`-`).
+2. `runner.run_task` loads the catalog and rules, then for each attempt: loads the ledger, calls `router.route` with the current tier floor, and looks up the adapter for the model's provider (`Context.adapters`, by default `adapters.build_adapters`).
+3. On success it calls `ledger.record` with 1 request, the reported tokens, the response headers, the cost (Claude tiers) and the model that actually ran, and returns.
+4. On `AdapterError` it records 1 request and the headers only if the provider answered, then sets the floor to `next_tier(tier)` and routes again. It stops after 3 attempts, after a failure at the top tier, or when nothing above the floor routes (`TaskFailed`, exit 1). `NoRoute` on the first attempt exits 3.
+
+`secret set NAME`:
+
+1. The value is read without echo from a terminal, or from stdin. An empty value exits 2 before any backend is opened.
+2. `Context.secret_store` opens a store: a native keyring backend, or the encrypted file (passphrase from `NOTOSTACK_SECRETS_PASSPHRASE` or a prompt).
+3. `set_secret` writes the value to the backend, then adds `{name, backend}` to the manifest under its lock.
+
+`gateway start`:
+
+1. `render_config` lists every catalog model with provider `litellm`. Local models point at Ollama (`laptop`) or llama-swap (`pc`). A free model gets `os.environ/NOTOSTACK_SECRET_<NAME>` if its secret is in the manifest, and is skipped otherwise. Claude tiers are an error.
+2. The secret values are read with `get_secret`. The store opens only if a model needs one.
+3. `start` refuses if port 4000 answers, else binds and listens on `127.0.0.1:4000`. `config.yaml` (JSON) is written and `<venv>/bin/python -I gateway_launcher.py <fd>` starts in a new session with a scrubbed environment, inheriting the socket. notostack closes its copy. `proxy.pid` (pid, port, process start time) and then `master.key` are written, both 0600.
+4. `start` polls `/health/liveliness` until it answers, the process exits (log tail reported, run files removed), or 120 s pass (stopped).
+
+`gateway stop` sends SIGTERM to the process group, then SIGKILL after 10 s, and removes `proxy.pid` and `master.key`. It signals only a pid that leads its own group, runs from our venv and has the recorded start time.
+
+A request through the gateway: `key_for` reads `proxy.pid`, checks the process and the address, and reads the key; the adapter connects; the check runs again; only then is the request written. The proxy holds the port for its whole life, so a process alive after the connect is the peer.
+
+Subagent hook (`PreToolUse` on `Agent`):
+
+1. Claude Code runs the hook with the event JSON on stdin. `respond` picks the handler for `tool_name`.
+2. `route_subagent` maps `subagent_type` (default `general-purpose`) to a task type, estimates the size from `prompt`, and calls `router.route` on the Claude models with floor `haiku`. The ledger is read, never written.
+3. If the call has no model, or one above the routed tier, the hook prints `updatedInput` (the whole input with the new `model`) and `additionalContext`. Otherwise it prints nothing. Any exception prints nothing and exits 0.
 
 `ledger record`:
 
@@ -35,16 +79,21 @@ Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`
 |---|---|
 | `models.json` | Optional. Replaces the shipped catalog whole. |
 | `rules.json` | Optional. Replaces the shipped rules whole. |
-| `ledger.json` | Quota ledger. Written only by `ledger record`. |
+| `ledger.json` | Quota ledger. Written by `ledger record` and `run`, both through `ledger.record`. |
 | `ledger.json.lock` | Lock file, left in place after use. |
 | `ledger.json.bad-<timestamp>` | Copy of a corrupt ledger. |
-| `manifest.json` | Phase 0 manifest. |
+| `providers.json` | Optional. Replaces the shipped provider list whole. Localhost URLs only. |
+| `manifest.json` | Manifest. Written by `secret set`, `secret delete`, `install` and `uninstall` (hook, block and gateway entries). Deleted by `uninstall` when it records nothing. |
+| `manifest.json.lock` | Manifest lock file, left in place. |
+| `secrets.cfg` | Encrypted secrets file, only when no native keychain is available. Removed with its last secret. |
+| `claude/` | Empty working directory of the Claude adapter's `claude -p` child. |
+| `gateway/` | LiteLLM gateway: `venv/`, `lock.txt` (the lock used), `config.yaml`, `proxy.log`, and while running `proxy.pid` and `master.key` (0600). Removed whole by `gateway.uninstall`. |
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | runtime error: bad catalog or rules file (including a path that exists but is not a readable file), lock timeout, unreadable file, no matching rule |
-| 2 | usage error: argparse errors, unknown model id in `ledger record` |
-| 3 | no route |
+| 1 | runtime error: bad catalog, rules or providers file (including a path that exists but is not a readable file), lock timeout, unreadable file, no matching rule; for `run`, every attempt failed |
+| 2 | usage error: argparse errors, unknown model id in `ledger record`, empty prompt in `run` |
+| 3 | no route (for `run`: at the first attempt) |

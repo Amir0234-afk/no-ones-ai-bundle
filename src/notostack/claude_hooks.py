@@ -1,0 +1,157 @@
+"""Install notostack's PreToolUse hook group in Claude Code's settings; remove it exactly.
+
+Hooks must live inside Claude Code's own ``hooks`` key, so the ``_notostack`` owned-key scheme
+cannot hold them. Instead the manifest records the exact group added and what had to be created
+for it (the file, the ``hooks`` key or the event array). Uninstall removes groups equal to the
+recorded one, wherever they moved, and deletes a container only when notostack created it and it
+is empty. The CLAUDE.md advice block belongs to ``shared_rules``.
+"""
+
+import sys
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from notostack.hook_handler import EVENT, HOME_FLAG, MODULE, matcher
+from notostack.jsonkey import JsonKeyError, parse_object, serialize_like
+from notostack.manifest import HOOK_CREATED, HookEntry, Manifest, update_manifest
+
+CLAUDE_DIRNAME = ".claude"
+SETTINGS_FILENAME = "settings.json"
+HOOK_TIMEOUT_SECONDS = 10
+NEW_SETTINGS_TEXT = "{\n}\n"  # a created settings.json gets two-space indent and a final newline
+REMOVABLE_EVENT = frozenset(HOOK_CREATED[:3])  # file, hooks_key, event
+REMOVABLE_HOOKS_KEY = frozenset(HOOK_CREATED[:2])  # file, hooks_key
+
+
+class HooksError(Exception):
+    pass
+
+
+def claude_dir() -> Path:
+    return Path.home() / CLAUDE_DIRNAME
+
+
+def hook_group(home: Path, python: str = sys.executable) -> dict[str, Any]:
+    # Exec form (command plus args): no shell, so paths with spaces need no quoting on any OS.
+    return {
+        "matcher": matcher(),
+        "hooks": [{
+            "type": "command",
+            "command": python,
+            "args": ["-m", MODULE, HOME_FLAG, str(home)],
+            "timeout": HOOK_TIMEOUT_SECONDS,
+        }],
+    }
+
+
+def _event_groups(data: dict[str, Any], event: str) -> list[Any] | None:
+    hooks = data.get("hooks")
+    if hooks is None:
+        return None
+    if not isinstance(hooks, dict):
+        raise HooksError("settings: \"hooks\" must be an object")
+    groups = hooks.get(event)
+    if groups is not None and not isinstance(groups, list):
+        raise HooksError(f"settings: \"hooks.{event}\" must be a list")
+    return groups
+
+
+def add_group(data: dict[str, Any], event: str, group: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """New settings data with the group appended, and the outermost thing created to hold it."""
+    groups = _event_groups(data, event)
+    if "hooks" not in data:
+        return {**data, "hooks": {event: [group]}}, "hooks_key"
+    if groups is None:
+        return {**data, "hooks": {**data["hooks"], event: [group]}}, "event"
+    return {**data, "hooks": {**data["hooks"], event: [*groups, group]}}, "none"
+
+
+def remove_group(data: dict[str, Any], entry: HookEntry) -> tuple[dict[str, Any], bool]:
+    """New settings data without groups equal to the recorded one, and whether one was found."""
+    groups = _event_groups(data, entry.event)
+    if groups is None:
+        return data, False
+    kept = [group for group in groups if group != entry.group]
+    hooks = {**data["hooks"], entry.event: kept}
+    if not kept and entry.created in REMOVABLE_EVENT:
+        hooks = {key: value for key, value in hooks.items() if key != entry.event}
+    if not hooks and entry.created in REMOVABLE_HOOKS_KEY:
+        return {key: value for key, value in data.items() if key != "hooks"}, len(kept) != len(groups)
+    return {**data, "hooks": hooks}, len(kept) != len(groups)
+
+
+def _read_settings(path: Path) -> tuple[str, dict[str, Any]]:
+    text = path.read_bytes().decode("utf-8") if path.exists() else NEW_SETTINGS_TEXT
+    try:
+        return text, parse_object(text)
+    except JsonKeyError as exc:
+        raise HooksError(f"{path}: {exc}") from exc
+
+
+def _write_if_changed(path: Path, original: str, updated: str, existed: bool) -> None:
+    if updated != original or not existed:
+        path.write_bytes(updated.encode("utf-8"))  # in place, like the other writers: mode is kept
+
+
+def plan_hook(path: Path, group: dict[str, Any], previous: HookEntry | None) -> tuple[str, str, str]:
+    """The settings text before and after installing the group, and what had to be created for it."""
+    original, data = _read_settings(path)
+    if previous is not None:
+        data, _ = remove_group(data, previous)
+    if previous is None and group in (_event_groups(data, EVENT) or []):
+        return original, original, "none"  # already there (manifest lost): adopt it, add nothing
+    data, created = add_group(data, EVENT, group)
+    if not path.exists() or (previous is not None and previous.created == "file"):
+        created = "file"
+    return original, serialize_like(data, original), created
+
+
+def _install_hook(path: Path, group: dict[str, Any], previous: HookEntry | None) -> HookEntry:
+    existed = path.exists()
+    original, updated, created = plan_hook(path, group, previous)
+    _write_if_changed(path, original, updated, existed)
+    return HookEntry(path=str(path), event=EVENT, group=group, created=created)
+
+
+def _uninstall_hook(entry: HookEntry) -> bool:
+    path = Path(entry.path)
+    if not path.exists():
+        return False
+    original, data = _read_settings(path)
+    data, found = remove_group(data, entry)
+    if entry.created == "file" and not data:
+        path.unlink()
+    else:
+        _write_if_changed(path, original, serialize_like(data, original), existed=True)
+    return found
+
+
+def install(home: Path, claude: Path | None = None, python: str = sys.executable) -> None:
+    """Add (or refresh) the hook group in <claude>/settings.json. The CLAUDE.md block is shared_rules'."""
+    claude = claude_dir() if claude is None else claude
+    if not claude.is_dir():
+        raise HooksError(f"{claude} not found: is Claude Code installed?")
+    settings = claude / SETTINGS_FILENAME
+    group = hook_group(home, python)
+
+    def change(manifest: Manifest) -> Manifest:
+        old = next((h for h in manifest.hooks if (h.path, h.event) == (str(settings), EVENT)), None)
+        hook = _install_hook(settings, group, old)
+        return replace(manifest, hooks=(*(h for h in manifest.hooks if h is not old), hook))
+
+    update_manifest(home, change)
+
+
+def uninstall(home: Path) -> list[str]:
+    """Remove every recorded hook group. Returns warnings for groups no longer found."""
+    warnings: list[str] = []
+
+    def change(manifest: Manifest) -> Manifest:
+        for entry in manifest.hooks:
+            if not _uninstall_hook(entry):
+                warnings.append(f"{entry.path}: notostack's {entry.event} hook group was not found (edited by hand?)")
+        return replace(manifest, hooks=())
+
+    update_manifest(home, change)
+    return warnings

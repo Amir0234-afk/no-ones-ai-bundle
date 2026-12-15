@@ -167,7 +167,7 @@ CORRUPT_SAMPLES = (
     "{not json",
     "",
     "[]",
-    json.dumps({"schema_version": 2, "models": {}}),
+    json.dumps({"schema_version": 0, "models": {}}),
     json.dumps({"schema_version": 1, "models": []}),
     json.dumps({"schema_version": 1, "models": {"m": {"requests": -1}}}),
     json.dumps({"schema_version": 1, "models": {"m": {"requests": "x"}}}),

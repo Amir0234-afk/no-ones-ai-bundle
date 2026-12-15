@@ -1,5 +1,200 @@
 # Changelog
 
+## v0.9.2 - public beta
+
+Documents and license information. No change in how routing, the hook or the gateway behave.
+
+- README: public beta status (what is proven, CI only and not verified), prerequisites, clone and install commands, what `install` changes and how to undo it.
+- `SECURITY.md`: 0.9.x is supported.
+- New `THIRD_PARTY_NOTICES.md`, generated from the lock files by `scripts/third_party_notices.py`.
+- The `litellm` license text now names the LGPL, MPL and ZPL packages the proxy installs, not only LiteLLM's MIT.
+- `notostack install` and `notostack consent` print that text even when `--accept-license` is passed.
+- Verified against Claude Code 2.1.339 (adapter call and subagent hook, Linux).
+
+## v0.9.1 - unreleased
+
+Internal milestone, not tagged.
+
+Fixed:
+
+- gateway: verify the serving process before sending credentials. `gateway start` refuses a port that is in use.
+- The `routing` block in `CLAUDE.md` suggests `notostack run` only when the catalog has a `local` or `free` model. Run `notostack install` again to refresh an installed block. A custom template can use `$run_advice`.
+- `notostack install` reports the gateway as installed, not installed or not offered on this OS, says "already present" for unchanged items, and names `manifest.json` among the changes.
+- `<home>/gateway` is mode 0700 and `proxy.log` 0600.
+- The description no longer claims a token saving: none has been measured.
+
+Upgrading: run `notostack gateway stop` before installing the new version.
+
+## v0.9.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 10: `install` and `uninstall`.
+
+Added:
+
+- `notostack install [--dry-run] [--yes] [--accept-license TOOL]...`: adds the routing hook group to `~/.claude/settings.json` and the marked `routing` block to `~/.claude/CLAUDE.md`, and, with `--accept-license litellm` (Linux and macOS), the gateway. Each change is shown as a diff and asked one at a time; `--yes` applies without asking but never accepts a license; without a terminal and without `--yes` nothing changes and the command exits 1. `--dry-run` shows the diffs and writes nothing. Everything is recorded in the manifest. A note is printed when `settings.json` would be re-laid-out (see Known limits).
+- `notostack uninstall [--dry-run] [--yes] [--purge-secrets]`: removes what the manifest records, in reverse order (gateway, CLAUDE.md block, hook group), asks once, deletes the manifest and an empty `<home>`. Stored secrets are kept unless `--purge-secrets` (which lists them and asks once). A recorded item that is gone is a warning.
+- `install.sh --secrets` and `install.ps1 -Secrets`: install the tool with the pinned `secrets` extra. Both scripts print "next: notostack install --dry-run" and say they do not edit `~/.claude`. `--uninstall` runs `notostack uninstall --yes` before `uv tool uninstall`, and leaves the tool in place if it fails.
+- `install` is idempotent on the files themselves: a notostack hook group or `routing` block already in `settings.json` or `CLAUDE.md` is not added again. With no manifest entry it is adopted into the manifest (the file is not changed) and `install` says "already present". After adoption `uninstall` removes the group and block but leaves the containers, since it cannot know whether it created them.
+- `claude_hooks.plan_hook`, `Context.claude_dir`, `Context.gateway_run`.
+- Tests in throwaway homes only: byte-identical round trips (awkward formatting, no `settings.json`, existing `CLAUDE.md` text), a `settings.json` rewritten by Claude Code between install and uninstall (2-space indent, reordered keys, as observed on 2.1.337), a moved or deleted group, an interrupted install, install and uninstall twice, refusals, dry runs, per-item prompts, `--purge-secrets`.
+
+Changed:
+
+- `install` and `uninstall` are no longer stubs (exit 2 "not implemented" is gone).
+
+## v0.8.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 9: chat pack.
+
+Added:
+
+- `chat/README.md` and `chat/project-instructions.md`: advice for claude.ai chat. A model-choice table per task type (small and large task), habits that keep chats small, and text to paste into a Project's instructions. Advisory only. It says plainly that chat cannot read `CLAUDE.md`, cannot run local tools, hooks or `notostack`, and cannot see the ledger or any limit.
+- `tests/test_chat_pack.py` (not shipped): checks that the table equals what the router returns for each task type over the Claude tiers, so the pack cannot drift from `rules.json`, and that the pack makes the "cannot" statements.
+
+No product code changed. The files are not package data and are not in the wheel.
+
+## v0.7.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 8: Claude tier routing.
+
+Added:
+
+- `notostack.claude_adapter.claude_cli`: the adapter for the `anthropic` provider, so `run` can reach the `haiku`, `sonnet` and `opus` tiers. It runs `claude -p --model <id> --output-format json --no-session-persistence --restricted --tools "" --strict-mcp-config --disable-slash-commands` with the prompt on stdin (never inherited, so `claude` does not wait 3 seconds for stdin), in `<home>/claude`, with a scrubbed environment (`PATH`, `HOME`, `TMPDIR`, `LANG=C.UTF-8`, and a few names on Windows). `build_adapters` registers it. notostack makes no network call itself and never reads the user's login.
+- It reads the models that ran from `modelUsage`, the cost from `total_cost_usd` (a list-price estimate, not billing) and the text from `result`. A model other than the requested one gives a warning, and the model that ran is recorded. Empty or non-JSON output, a non-object result, `is_error`, a missing result, an empty `modelUsage`, a non-zero exit, a timeout and a missing `claude` are failed attempts and `run` escalates. A failed attempt that still returned usage data (a JSON object with a non-empty `modelUsage`, even with `is_error` true or a non-zero exit) is counted like any call the provider answered: one request, its tokens, cost and model. Nothing is recorded when no usable usage came back.
+- `CLAUDE_CODE_VERSION = "2.1.337"`. The adapter compares `claude --version` with it once and warns on a difference. It never blocks.
+- Ledger: per-model `cost_usd` (summed in the same window as requests) and `last_model` (the model that actually ran), written through `ledger.record`. `schema_version` is now 2. A version 1 ledger is read and migrated in memory (the new fields default) and saved as version 2 on the next write. A ledger with a newer version is an explicit error (`route`, `ledger show`, `ledger record`, `run`: exit 1, "upgrade notostack"), never quarantined and never written; the routing hook fails open. An older notostack still treats a version 2 ledger as corrupt and quarantines it, so do not downgrade.
+- `run` prints the model that ran and, when there is one, the cost. `run --json` has `cost_usd`.
+
+Changed:
+
+- `AdapterError` has an optional `completion` (usage that came back with a failure), which the runner records. `Completion` has `cost_usd` (default 0). `RunResult` has `cost_usd`. `ledger.record` and `apply_record` take keyword-only `cost_usd` and `actual_model`. `build_adapters` also returns the `anthropic` adapter.
+
+Verified: 3 real calls on Claude Code 2.1.337 on Linux (DECISIONS cy), including a stream-json call that shows the routing hook firing, and a local task through the real gateway to `qwen2.5:0.5b`. A model mismatch and a real `is_error` result were tested with a stub only.
+
+## v0.6.1 - unreleased
+
+Internal milestone, not tagged.
+
+Fix release for CI failures found on `origin/phase1` (run 47111909049). Not a roadmap item.
+
+Fixed:
+
+- A provider's `api_key_file` must be a plain relative path inside the home. It is now refused on every OS if it is absolute, has a drive or root, or has a `..` part, in POSIX or Windows spelling. Before, `/abs/key` and `..` were accepted on Windows, where `Path("/abs/key").is_absolute()` is False.
+- Tests: the three gateway install tests skip on Windows (the gateway is unsupported there, O12). The scrubbed-environment test allows `__CF_USER_TEXT_ENCODING`, which macOS adds to every process it starts (confirmed on macOS CI).
+- Pushed to `origin/phase1` (not merged to `main`, no tag). CI is green on all 14 jobs, run https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/47693930427, after 2 fix cycles. The macOS cwd test compares resolved paths, because `/var` is a symlink to `/private/var` there. The macOS assumption was confirmed.
+- CI: the `install` job reads the expected version from `pyproject.toml` instead of a hard-coded `0.1.0`. The wheel check now also asserts `shared_rules.md`.
+
+## v0.6.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 5: shared rules file.
+
+Added:
+
+- `src/notostack/data/shared_rules.md`: the one source for the shared rules text. It is a template filled from `rules.json` (`$tiers`, `$task_rules`, `$subagents`). `<home>/shared_rules.md` replaces it whole.
+- `notostack.shared_rules`: `render` (the only generator), `TARGETS` (one target: the Claude Code `~/.claude/CLAUDE.md` block `routing`), and `install`/`uninstall` (library functions; the CLI comes in item 10). Each target gets a copy, not a symlink. Install is idempotent, is tracked in the manifest `blocks` list, and round-trips byte-identically.
+
+Changed:
+
+- The v0.5.0 CLAUDE.md advice is now the shared rules file. It renders the same text from the same data. `claude_hooks.render_advice` was removed, and `claude_hooks.install`/`uninstall` now handle only the `settings.json` hook. The CLAUDE.md block moved to `shared_rules.install`/`uninstall`.
+- An unknown or malformed placeholder in the template is an error before anything is written.
+
+## v0.5.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 4: hooks and the CLAUDE.md fallback.
+
+Added:
+
+- A Claude Code `PreToolUse` hook for subagent calls (`Agent`, and its older name `Task`). It routes the subagent's task with the deterministic router, among the Claude tiers. If the call has no model, it sets the routed tier. If the call asks for a higher tier, it lowers it to the routed tier. It never raises a model. Every change is visible: the hook returns `updatedInput` together with `additionalContext`, which names the new model and the reason.
+- `notostack.claude_hooks`: `install` and `uninstall` library functions (the CLI wiring is item 10). `install` adds one hook group to `~/.claude/settings.json` and a routing-advice block to `~/.claude/CLAUDE.md`. `uninstall` removes exactly what was added.
+- The hook runs as `python -m notostack.hook_handler --home <home>` (exec form, 10 s timeout).
+- `rules.json` is now `{"rules": [...], "subagents": {...}}`. The `subagents` table maps a subagent type to a task type, with `"*"` for any other. A bare list (the old format) still loads, and then uses the shipped table.
+- Manifest: optional top-level `hooks` list (`path`, `event`, the exact `group`, and `created`: what notostack created to hold it) and `blocks` list (`path`, `block_id`, `created_file`).
+
+Changed:
+
+- `jsonkey._parse` and `jsonkey._serialize` are now the public `parse_object` and `serialize_like`.
+- `CLAUDE_TIERS` moved from `gateway` to `catalog`.
+
+Safety:
+
+- The hook fails open. Any error of its own exits 0 with no output. It never exits 2 (Claude Code's block code) and never returns a permission decision, so permission prompts are unchanged.
+- Uninstall removes only hook groups equal to the recorded one. It deletes the event array, the `hooks` key or the file only if notostack created it and it is empty.
+
+## v0.4.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 3: LiteLLM gateway.
+
+Added:
+
+- `notostack gateway start [--profile laptop|pc]`, `gateway stop`, `gateway status [--json]`. The proxy listens on `127.0.0.1:4000` only, in its own process group. `stop` ends the whole group, so no process is left behind.
+- `notostack.gateway`: `install` and `uninstall` library functions (the CLI wiring is item 10). `install` asks for consent, creates `<home>/gateway/venv` with uv (Python 3.12) and installs LiteLLM 1.110.1 from a lock shipped in the package. `uninstall` stops the proxy and removes `<home>/gateway` and its manifest entry. Stored secrets are kept.
+- Hash-pinned locks for Linux x86_64 and macOS arm64: 118 packages each, one sha256 per wheel. The gateway is not supported on Windows (`pywin32` installs a `.pth` file there). They are installed with `uv pip install --no-deps --require-hashes --only-binary :all:`.
+- Config generated from the catalog and the manifest. Every model with `provider: "litellm"` is listed. The `laptop` profile sends local models to Ollama at `127.0.0.1:11434`, and the `pc` profile sends them to llama-swap at `127.0.0.1:8080`. A free-API model gets its key from the secret named in its `secret` field, through an environment variable. A model whose secret is not stored is skipped with a warning.
+- Catalog: optional `upstream` and `secret` fields on a model.
+- Registry: `litellm` 1.110.1 (MIT).
+- `providers.json`: a provider may be `{"base_url": ..., "api_key_file": ...}`. The shipped file adds `litellm` at `http://127.0.0.1:4000/v1` with the key file `gateway/master.key`.
+
+Changed:
+
+- The adapter sends `Authorization: Bearer <key>` when the provider has a key file, and reads the file on every call. It reports the actual model from the `x-litellm-model-name` header when the gateway sends it.
+- `adapters._opener` is now the public `adapters.local_opener`.
+
+Security:
+
+- The install is refused, and the venv removed, if it adds any `.pth` file.
+- The proprietary `litellm-enterprise` package is not installed. The prebuilt `litellm-gateway` binary is deleted after the install, because the proxy does not use it and its provenance does not tie it to the release tag.
+- The proxy runs with a scrubbed environment. It gets only `PATH`, `LANG`, `HOME` (set to `<home>/gateway`), the master key, `LITELLM_LOCAL_MODEL_COST_MAP=True` (no download at start) and the secrets that the configured models need. Nothing from the user's environment or `~/.claude` is passed.
+- Each start writes a new random master key (file mode 0600). `stop` deletes it. Claude tiers are refused in the gateway config.
+
+## v0.3.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 2: keyring secrets.
+
+Added:
+
+- `notostack secret set NAME`, `secret delete NAME` and `secret list [--json]`. `set` reads the value without echo from a terminal, or from stdin. No command prints a secret value.
+- `notostack.secretstore`: `open_store`, `set_secret`, `get_secret`, `delete_secret`, `list_secrets`. It uses the native OS keychain through `keyring` (Windows Credential Manager, macOS Keychain, Secret Service or KWallet on Linux). Where none is available, as on headless Linux, it uses an encrypted file at `<home>/secrets.cfg` through `keyrings.cryptfile` (AES-GCM, Argon2 key). The file's passphrase comes from `NOTOSTACK_SECRETS_PASSPHRASE` or a terminal prompt.
+- Optional extra `notostack[secrets]` with exact pins for the whole dependency tree (19 packages). The core does not import `keyring` at import time, and works without the extra.
+- Manifest: optional top-level `secrets` list (`name`, `backend`; never values). `manifest.read_manifest` and `manifest.update_manifest` (locked, atomic).
+
+Security:
+
+- notostack picks the backend itself and never uses `keyring`'s automatic choice, because installing `keyrings.cryptfile` also registers a plaintext backend.
+- Backend errors are reported by exception type only, so a backend message cannot echo a value.
+
+## v0.2.0 - unreleased
+
+Internal milestone, not tagged.
+
+Phase 1 item 1: automatic ledger recording.
+
+Added:
+
+- `notostack run --task-type T [--size N] [--json] PROMPT` (`-` reads the prompt from stdin). It routes the task, sends it to the chosen model through the model's provider adapter, and records requests, tokens and rate-limit headers in the ledger. If the call fails, it raises the tier floor one step (`next_tier`) and routes again, for at most 3 attempts.
+- Library function `notostack.runner.run_task`, which `run` wraps.
+- Provider adapters (`notostack.adapters`): one OpenAI-compatible HTTP adapter for Ollama now and the LiteLLM gateway later. Provider URLs come from `providers.json` (shipped: `ollama` at `http://127.0.0.1:11434/v1`, replaceable whole from `<home>`). Only localhost URLs are accepted. Environment proxies are ignored and redirects are not followed.
+- `router.route` takes an optional `min_tier` floor. It never lowers the matching rule's minimum tier.
+
+Changed:
+
+- `catalog._read_data` is now the public `catalog.read_data`.
+
+Exit codes for `run`: `0` success, `1` all attempts failed (or nothing above the failed tier could take the task), a bad catalog, rules or providers file, or a lock timeout; `2` usage error, including an empty prompt; `3` no route on the first attempt.
+
 ## v0.1.0 - 2026-12-03
 
 Released 2026-12-03, tagged v0.1.0 on 92dc02d.

@@ -1,19 +1,27 @@
 import copy
 import json
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
 from notostack.manifest import (
     Consent,
+    HookEntry,
+    OwnedBlock,
     JsonKey,
     Manifest,
     ManifestError,
     MarkedBlock,
+    SecretEntry,
     ToolEntry,
     dump_manifest,
     empty_manifest,
     load_manifest,
     manifest_from_dict,
     manifest_to_dict,
+    read_manifest,
+    update_manifest,
 )
 
 VALID_TOOL = {
@@ -160,6 +168,73 @@ class ManifestValidationTests(unittest.TestCase):
         bad = Manifest(schema_version=1, tools=(ToolEntry("t", ">=1", "MIT", Consent(False, None), (), (), ()),))
         with self.assertRaises(ManifestError):
             dump_manifest(bad)
+
+
+class SecretsFieldTests(unittest.TestCase):
+    def test_secrets_round_trip_and_absent_when_empty(self):
+        data = {**VALID_DATA, "secrets": [{"name": "groq", "backend": "keyring.backends.macOS.Keyring"}]}
+        manifest = manifest_from_dict(data)
+        self.assertEqual(manifest.secrets, (SecretEntry("groq", "keyring.backends.macOS.Keyring"),))
+        self.assertEqual(manifest_to_dict(manifest), data)
+        self.assertNotIn("secrets", manifest_to_dict(manifest_from_dict(VALID_DATA)))
+
+    def test_rejects_bad_secrets(self):
+        good = {"name": "groq", "backend": "b"}
+        for secrets, message in (
+            ([good, good], "duplicate names"),
+            ([{"name": "groq"}], "missing fields"),
+            ([{**good, "value": "x"}], "unknown fields"),
+            ({}, "secrets must be a list"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ManifestError, message):
+                manifest_from_dict({**VALID_DATA, "secrets": secrets})
+
+
+class HooksAndBlocksFieldTests(unittest.TestCase):
+    HOOK = {"path": "/c/settings.json", "event": "PreToolUse", "group": {"matcher": "Agent", "hooks": []},
+            "created": "event"}
+    BLOCK = {"path": "/c/CLAUDE.md", "block_id": "routing", "created_file": False}
+
+    def test_round_trip_and_absent_when_empty(self):
+        data = {**VALID_DATA, "hooks": [self.HOOK], "blocks": [self.BLOCK]}
+        manifest = manifest_from_dict(data)
+        self.assertEqual(manifest.hooks, (HookEntry("/c/settings.json", "PreToolUse", self.HOOK["group"], "event"),))
+        self.assertEqual(manifest.blocks, (OwnedBlock("/c/CLAUDE.md", "routing", False),))
+        self.assertEqual(manifest_to_dict(manifest), data)
+        self.assertEqual(set(manifest_to_dict(manifest_from_dict(VALID_DATA))), {"schema_version", "tools"})
+
+    def test_rejects_bad_entries(self):
+        for field, value, message in (
+            ("hooks", [self.HOOK, self.HOOK], "two groups"),
+            ("hooks", [{**self.HOOK, "created": "maybe"}], "created must be one of"),
+            ("hooks", [{**self.HOOK, "group": []}], "group must be an object"),
+            ("hooks", [{**self.HOOK, "extra": 1}], "unknown fields"),
+            ("blocks", [self.BLOCK, self.BLOCK], "duplicates"),
+            ("blocks", [{**self.BLOCK, "block_id": "a b"}], "invalid block_id"),
+            ("blocks", [{**self.BLOCK, "created_file": "no"}], "must be a boolean"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ManifestError, message):
+                manifest_from_dict({**VALID_DATA, field: value})
+
+
+class ManifestDiskTests(unittest.TestCase):
+    def test_missing_file_reads_empty_and_update_writes(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            self.assertEqual(read_manifest(home), empty_manifest())
+            entry = SecretEntry("groq", "b")
+            written = update_manifest(home, lambda m: replace(m, secrets=(entry,)))
+            self.assertEqual(read_manifest(home), written)
+            self.assertEqual((home / "manifest.json").read_text(encoding="utf-8"), dump_manifest(written))
+            self.assertTrue((home / "manifest.json.lock").exists())
+
+    def test_invalid_change_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            bad = SecretEntry("groq", "b")
+            with self.assertRaises(ManifestError):
+                update_manifest(home, lambda m: replace(m, secrets=(bad, bad)))
+            self.assertFalse((home / "manifest.json").exists())
 
 
 if __name__ == "__main__":

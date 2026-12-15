@@ -12,14 +12,17 @@ SOURCE="${NOTOSTACK_SOURCE:-$SCRIPT_DIR}"
 ASSUME_YES=0
 DRY_RUN=0
 UNINSTALL=0
+SECRETS=0
 
 usage() {
     cat <<'EOF'
-Usage: sh install.sh [--yes] [--dry-run] [--uninstall]
+Usage: sh install.sh [--yes] [--dry-run] [--secrets] [--uninstall]
 
   --yes        skip the confirmation prompt
   --dry-run    print every action without performing any
-  --uninstall  remove the notostack tool (uv is left in place)
+  --secrets    install the tool with the pinned secrets extra (keyring, keyrings.cryptfile)
+  --uninstall  run notostack uninstall (everything the manifest records), then remove the tool
+               (uv is left in place)
 
 Set NOTOSTACK_SOURCE to install from a directory other than this clone.
 EOF
@@ -40,6 +43,7 @@ parse_args() {
             --yes) ASSUME_YES=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --uninstall) UNINSTALL=1 ;;
+            --secrets) SECRETS=1 ;;
             -h | --help) usage; exit 0 ;;
             *) die "unknown option: $arg" ;;
         esac
@@ -101,6 +105,18 @@ install_uv() {
         || die "uv installer failed"
 }
 
+# The tool requirement: the clone, or with --secrets the pinned extra (a PEP 508 file URL).
+install_spec() {
+    if [ "$SECRETS" -eq 0 ]; then
+        printf '%s\n' "$SOURCE"
+        return
+    fi
+    case "$SOURCE" in
+        *[%#?]*) die "--secrets cannot use a source path containing %, # or ?: $SOURCE" ;;
+    esac
+    printf 'notostack[secrets] @ file://%s\n' "$(printf '%s' "$SOURCE" | sed 's/ /%20/g')"
+}
+
 plan_install() {
     if command -v uv >/dev/null 2>&1; then
         uv_step="uv is already on PATH; leave it unchanged"
@@ -111,14 +127,17 @@ plan_install() {
     fi
     say "Plan:"
     say "  1. $uv_step"
-    say "  2. uv tool install --force \"$SOURCE\""
+    say "  2. uv tool install --force \"$(install_spec)\""
     say "  3. run notostack doctor"
+    say "This does not edit ~/.claude. Afterwards run: notostack install --dry-run"
     say "Network: uv fetches the build backend uv_build==$UV_VERSION from PyPI during step 2."
 }
 
 plan_uninstall() {
     say "Plan:"
-    say "  1. uv tool uninstall notostack (if installed)"
+    say "  1. notostack uninstall --yes (removes what the manifest records: the hook group, the CLAUDE.md block,"
+    say "     the gateway; stored secrets are kept; skipped if the tool is not installed)"
+    say "  2. uv tool uninstall notostack (if installed)"
     say "uv is left in place."
 }
 
@@ -135,12 +154,14 @@ run_install() {
     elif ! command -v uv >/dev/null 2>&1; then
         path_hint
     fi
-    "$uv" tool install --force "$SOURCE"
+    spec=$(install_spec)
+    "$uv" tool install --force "$spec"
     tool_bin=$("$uv" tool dir --bin)
     say "Running notostack doctor:"
     if ! "$tool_bin/notostack" doctor; then
         die "notostack doctor reported FAIL"
     fi
+    say "next: notostack install --dry-run"
 }
 
 run_uninstall() {
@@ -155,12 +176,18 @@ run_uninstall() {
         say "notostack is not installed."
         exit 0
     fi
+    tool_bin=$("$uv" tool dir --bin 2>/dev/null || true)
+    if [ -n "$tool_bin" ] && [ -x "$tool_bin/notostack" ]; then
+        # First: the hook command points into the tool's own Python, so it must go before the tool does.
+        "$tool_bin/notostack" uninstall --yes || die "notostack uninstall failed; the tool was left in place"
+    fi
     "$uv" tool uninstall notostack
     say "notostack removed. uv was left in place."
 }
 
 main() {
     parse_args "$@"
+    [ "$SECRETS" -eq 0 ] || install_spec >/dev/null
     if [ "$UNINSTALL" -eq 1 ]; then
         plan_uninstall
     else

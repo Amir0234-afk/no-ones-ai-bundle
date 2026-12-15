@@ -85,6 +85,12 @@ class TierWalkTests(unittest.TestCase):
         self.assertEqual(decision.skipped, (("local", "no models"), ("free", "no models")))
         self.assertEqual(decision.reason, "rule trivial; skipped local (no models), free (no models)")
 
+    def test_min_tier_raises_the_floor_only(self):
+        self.assertEqual(route("trivial", 10, FULL, DEFAULT_RULES, EMPTY_LEDGER, 0.0, "haiku").tier, "haiku")
+        self.assertEqual(route("design", 10, FULL, DEFAULT_RULES, EMPTY_LEDGER, 0.0, "local").tier, "sonnet")
+        with self.assertRaises(RouteError):
+            route("trivial", 10, FULL, DEFAULT_RULES, EMPTY_LEDGER, 0.0, "gold")
+
     def test_no_skips_gives_short_reason(self):
         self.assertEqual(pick("trivial", 10).reason, "rule trivial")
 

@@ -115,6 +115,7 @@ class GrantConsentTests(unittest.TestCase):
         )
         self.assertTrue(granted)
         self.assertEqual(recorder.prompts, [])
+        self.assertEqual(recorder.lines[1], "License: MIT")
         self.assertEqual(len(manifest.tools), 1)
 
     def test_accepted_set_for_other_tool_does_not_accept(self):

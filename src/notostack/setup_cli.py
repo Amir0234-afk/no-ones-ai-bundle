@@ -62,7 +62,7 @@ def add_parsers(subcommands: "argparse._SubParsersAction[argparse.ArgumentParser
 
 
 def _diff(item: Item) -> str:
-    source = f"{item.path}" if item.before else f"{item.path} (new)"
+    source = f"{item.path}" if item.path.exists() else f"{item.path} (new)"
     lines = difflib.unified_diff(
         item.before.splitlines(), item.after.splitlines(), fromfile=source, tofile=f"{item.path}", lineterm="",
     )
@@ -82,7 +82,7 @@ def _plan_items(home: Path, claude: Path) -> list[Item]:
     group = claude_hooks.hook_group(home)
     previous = next((h for h in manifest.hooks if (h.path, h.event) == (str(settings), claude_hooks.EVENT)), None)
     hook_before, hook_after, _ = claude_hooks.plan_hook(settings, group, previous)
-    if _relays(settings, hook_before):
+    if settings.exists() and _relays(settings, hook_before):
         print(f"note: {settings} is laid out differently from how notostack writes JSON; the whole file will be "
               "re-laid-out (same data), and uninstall will not restore the old layout")
     target = shared_rules.TARGETS["claude-code"]

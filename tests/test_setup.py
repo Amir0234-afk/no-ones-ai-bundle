@@ -248,6 +248,19 @@ class LayoutLimitTests(Sandbox):
         self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8")), json.loads(COMPACT))
         self.assertNotEqual(self.settings.read_bytes(), COMPACT.encode("utf-8"))
 
+    def test_a_missing_settings_file_gets_no_warning_and_is_shown_as_new(self):
+        self.assertFalse(self.settings.exists())
+        code, out, _ = self.run_cli("install", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertNotIn("re-laid", out)
+        self.assertIn(f"--- {self.settings} (new)", out)
+
+    def test_an_existing_empty_object_is_not_shown_as_new(self):
+        self.settings.write_bytes(b"{}\n")
+        out = self.run_cli("install", "--dry-run")[1]
+        self.assertNotIn("re-laid", out)
+        self.assertNotIn(f"--- {self.settings} (new)", out)
+
     def test_a_normally_laid_out_file_gets_no_warning(self):
         self.settings.write_bytes(REAL_SHAPE.encode("utf-8"))
         self.assertNotIn("re-laid", self.run_cli("install", "--dry-run")[1])

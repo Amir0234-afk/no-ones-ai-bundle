@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.3 - 2026-12-15, patch
+
+Fixes found by installing from a fresh clone of `main`. No change to routing, the hook or the gateway.
+
+- `notostack install` no longer prints "laid out differently ... will be re-laid-out" when `settings.json` does not exist, and shows a new `settings.json` as `(new)` in the diff.
+- README: the gateway is also offered by the interactive `notostack install`, not only with `--accept-license litellm`; the status block records the fresh-clone run.
+
 ## v0.9.2 - 2026-12-15, public beta
 
 Merged to `main` as bf4c532 and tagged `v0.9.2`. CI on `main` green, 14 of 14 jobs: https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49611047933. No GitHub Release.

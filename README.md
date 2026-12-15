@@ -4,9 +4,9 @@ A command-line tool for Claude Code users: a deterministic model router with a l
 
 Savings depend on how much of your work goes through `notostack run` and subagents; your main Claude Code session is not routed. **No end-to-end saving has been measured.**
 
-**Status: public beta (0.9.2).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet.
+**Status: public beta (0.9.3).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet.
 
-- **Proven** by hand on one Linux x86_64 machine with Claude Code 2.1.339 (2026-12-09, on 0.9.1; 0.9.2 changes documents and what is printed about licenses only): the install script, `install` and `uninstall` against a real `~/.claude` (the files came back byte-identical), `route` and the ledger, the subagent hook in a live call, one Claude tier call, the gateway with a local Ollama model (`laptop` profile), its refusal of another program on port 4000, and secrets in Linux Secret Service and in the encrypted file.
+- **Proven** by hand on one Linux x86_64 machine with Claude Code 2.1.339 (2026-12-09, on 0.9.1; 0.9.2 and 0.9.3 change documents, what is printed and one install message only): the install script, `install` and `uninstall` against a real `~/.claude` (the files came back byte-identical), `route` and the ledger, the subagent hook in a live call, one Claude tier call, the gateway with a local Ollama model (`laptop` profile), its refusal of another program on port 4000, and secrets in Linux Secret Service and in the encrypted file. On 2026-12-15 the install, `notostack install` and undo commands of this README were also run from a fresh clone of `main` in a throwaway home.
 - **CI only:** the test suite on Linux, Windows and macOS (Python 3.10, 3.12, 3.14); the install scripts on Linux, macOS, Windows PowerShell 5.1 and pwsh; the gateway on macOS, with a stand-in proxy instead of LiteLLM.
 - **Not verified:** Claude Code on Windows or macOS; real LiteLLM on macOS; the `pc` gateway profile; any cloud free-tier provider with a real key; escalation into the Claude tiers (tested with stubs); macOS Keychain and Windows Credential Manager; the chat pack inside claude.ai.
 - **No token saving has been measured.**
@@ -47,7 +47,7 @@ The script installs the `notostack` command. If your shell then cannot find it, 
 |---|---|
 | one hook group that sets the model of subagent calls | `~/.claude/settings.json` |
 | one marked block of routing advice | `~/.claude/CLAUDE.md` |
-| the gateway, only with `--accept-license litellm` | `~/.notostack/gateway` (about 600 to 700 MB) |
+| the gateway, only if you answer yes to "Install the gateway?" or pass `--accept-license litellm` (not on Windows) | `~/.notostack/gateway` (about 600 to 700 MB) |
 | a record of the above | `~/.notostack/manifest.json` |
 
 To undo everything, from the clone:

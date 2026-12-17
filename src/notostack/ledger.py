@@ -377,6 +377,8 @@ def record(
         _read_ledger(path)  # a newer ledger must be refused before the lock file is touched
     except LedgerFormatError:
         pass  # a corrupt ledger is handled under the lock
+    except PermissionError:
+        pass  # Windows: another process is replacing the file; the read under the lock decides
     with file_lock(path.with_name(path.name + LOCK_SUFFIX)):
         current = _load_for_write(path, now, warn)
         updated = apply_record(

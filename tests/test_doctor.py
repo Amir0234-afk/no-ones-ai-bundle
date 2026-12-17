@@ -413,7 +413,8 @@ class RunChecksWithHomeTests(unittest.TestCase):
         (self.home / "gateway" / "venv").mkdir(parents=True)
         _write_manifest(self.home, tools=(_litellm_entry(),))
         system = FakeSystem(outputs=_default_outputs())
-        checks = run_checks(self._inputs(system, home=self.home))
+        with mock.patch.object(gateway, "is_supported", return_value=True):  # the logic, on every OS
+            checks = run_checks(self._inputs(system, home=self.home))
         self.assertIn(Check("gateway", OK, "installed, not running"), checks)
 
     def test_gateway_is_omitted_where_it_is_not_supported(self):

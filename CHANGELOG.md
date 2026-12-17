@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.5 - unreleased
+
+Claude Code updates no longer need a notostack release (DECISIONS ev).
+
+- No Claude Code version is pinned, and the "verified against 2.1.339" warning on every `run` is gone. The adapter depends on the flags it passes and the JSON fields it reads. If an update removes a flag, Claude Code refuses the call and the attempt fails with a message naming the flag; `run` escalates as before, and no call runs without `--restricted` and `--tools ""`.
+- `notostack doctor` checks Claude Code (its version, and that `claude --help` lists every flag notostack uses), that the recorded hook is still in `settings.json` and its Python exists, and, when installed, whether the gateway runs. A missing `claude` is a warning, not a failure.
+
 ## v0.9.4 - 2026-12-18, patch
 
 Merged to `main` as 826e90c and tagged `v0.9.4`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50171707031) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50176583163). No GitHub Release.

@@ -15,9 +15,10 @@ class RenderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             text = render(Path(home))
             self.assertTrue(text.startswith("## Model routing (notostack)\n"))
-            self.assertIn("Tiers, cheapest first: local, free, haiku, sonnet, opus.", text)
-            self.assertIn("- edit: up to 4000 tokens local, up to 32000 tokens free, larger haiku", text)
-            self.assertIn("- trivial: any size local", text)
+            self.assertIn("Tiers, cheapest first: haiku, sonnet, opus.", text)
+            self.assertIn("- edit: any size haiku", text)
+            self.assertIn("- debug: up to 64000 tokens haiku, larger sonnet", text)
+            self.assertIn("- design: up to 64000 tokens sonnet, larger opus", text)
             self.assertIn("Explore: explain; Plan: design;", text)
             self.assertIn("any other: edit.", text)
             self.assertFalse(text.endswith("\n"))
@@ -28,6 +29,51 @@ class RenderTests(unittest.TestCase):
             self.assertIn("- trivial: any size haiku", text)
             self.assertIn("- design: \n", text)  # a task type without rules lists nothing
 
+    def test_the_shipped_catalog_names_no_local_or_free_tier(self):
+        with tempfile.TemporaryDirectory() as home:
+            text = render(Path(home))
+            self.assertNotRegex(text, r"\b(local|free)\b")
+            self.assertNotIn("notostack run", text)
+
+    def test_only_tiers_with_a_model_are_named_and_the_rule_moves_up(self):
+        claude = {"id": "haiku", "tier": "haiku", "provider": "anthropic"}
+        local = {"id": "q", "tier": "local", "provider": "ollama"}
+        free = {"id": "f", "tier": "free", "provider": "litellm"}
+        cases = {
+            "local, free and claude": (
+                [local, free, claude], "local, free, haiku",
+                ["- trivial: any size local", "- edit: up to 4000 tokens local, up to 32000 tokens free, larger haiku"],
+            ),
+            "local and claude": (
+                [local, claude], "local, haiku",
+                ["- trivial: any size local", "- edit: up to 4000 tokens local, larger haiku"],
+            ),
+            "free and claude": (
+                [free, claude], "free, haiku",
+                ["- trivial: any size free", "- edit: up to 32000 tokens free, larger haiku"],
+            ),
+        }
+        for name, (models, tiers, lines) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as home:
+                Path(home, "models.json").write_text(json.dumps(models))
+                text = render(Path(home))
+                self.assertIn(f"Tiers, cheapest first: {tiers}.", text)
+                for line in lines:
+                    self.assertIn(line, text)
+                served = {m["tier"] for m in models}
+                for absent in {"local", "free"} - served:
+                    self.assertNotRegex(text, rf"\b{absent}\b")
+
+    def test_a_catalog_that_cannot_serve_a_rule_says_no_model(self):
+        local = {"id": "q", "tier": "local", "provider": "ollama"}
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, "models.json").write_text(json.dumps([local]))
+            text = render(Path(home))
+            self.assertIn("Tiers, cheapest first: local.", text)
+            self.assertIn("- edit: up to 4000 tokens local, larger no model", text)
+            self.assertIn("- debug: any size no model", text)
+            self.assertNotIn("haiku", text)
+
     def test_run_is_suggested_only_for_tiers_the_catalog_can_serve(self):
         claude = {"id": "haiku", "tier": "haiku", "provider": "anthropic"}
         local = {"id": "q", "tier": "local", "provider": "ollama"}
@@ -35,9 +81,9 @@ class RenderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             self.assertNotIn("notostack run", render(Path(home)), "the shipped catalog has only Claude models")
             expected = {
-                "local": ((local, claude), "minimum tier is local,", "to a local model"),
-                "free": ((free, claude), "minimum tier is local or free,", "to a free model"),
-                "both": ((local, free), "minimum tier is local or free,", "to a local or free model"),
+                "local": ((local, claude), "minimum tier is local or lower,", "to a local model"),
+                "free": ((free, claude), "minimum tier is free or lower,", "to a free model"),
+                "both": ((local, free), "minimum tier is free or lower,", "to a local or free model"),
             }
             for name, (models, tasks, target) in expected.items():
                 with self.subTest(name):
@@ -53,7 +99,7 @@ class RenderTests(unittest.TestCase):
     def test_template_override_and_bad_placeholders(self):
         with tempfile.TemporaryDirectory() as home:
             Path(home, "shared_rules.md").write_text("Tiers: $tiers\n")
-            self.assertEqual(render(Path(home)), "Tiers: local, free, haiku, sonnet, opus")
+            self.assertEqual(render(Path(home)), "Tiers: haiku, sonnet, opus")
             for template in ("$unknown", "cost: $", "${tiers"):
                 with self.subTest(template=template):
                     Path(home, "shared_rules.md").write_text(template)
@@ -97,7 +143,7 @@ class InstallTests(unittest.TestCase):
         install(self.home, self.roots)
         (self.home / "shared_rules.md").write_text("v2 $tiers\n")
         install(self.home, self.roots)
-        self.assertIn("v2 local, free", self.claude_md.read_text())
+        self.assertIn("v2 haiku, sonnet, opus", self.claude_md.read_text())
         self.assertNotIn("Model routing", self.claude_md.read_text())
 
     def test_created_file_is_removed(self):

@@ -39,6 +39,15 @@ def next_tier(tier: str) -> str | None:
     return TIERS[position] if position < len(TIERS) else None
 
 
+def served_tier(min_tier: str, catalog: Sequence[Model]) -> str | None:
+    """The tier route() starts from for a minimum: the first tier at or above it that has a model in the catalog.
+
+    Size and budget are left out (route() checks them too), so this is the tier a router with budget would use.
+    """
+    served = {model.tier for model in catalog}
+    return next((tier for tier in TIERS[TIERS.index(min_tier):] if tier in served), None)
+
+
 def _match_rule(task_type: str, size_tokens: int, rules: Sequence[Rule]) -> Rule:
     for rule in rules:
         if rule.task_type == task_type and (rule.max_size_tokens is None or size_tokens <= rule.max_size_tokens):

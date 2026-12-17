@@ -67,7 +67,7 @@ Both scripts print the plan and ask `[y/N]` before changing anything. They insta
 | `--secrets` | `-Secrets` | install the tool with the pinned `secrets` extra (keyring, keyrings.cryptfile) |
 | `--uninstall` | `-Uninstall` | run `notostack uninstall --yes` first (stops if it fails), then remove the tool; uv is left in place |
 
-If uv is missing, the scripts download Astral's installer for uv 0.11.23, check its SHA-256 against a hash pinned in the script, and only then run it. They do not edit shell profiles; they print the PATH line to add. Set `NOTOSTACK_SOURCE` to install from a directory other than the clone.
+If uv is missing, the scripts download Astral's installer for uv 0.11.23, check its SHA-256 against a hash pinned in the script, and only then run it. That installer prints its own messages (where it put uv, and a PATH hint); they come from uv, not notostack. They do not edit shell profiles; they print the PATH line to add. Set `NOTOSTACK_SOURCE` to install from a directory other than the clone.
 
 ## Wiring Claude Code: `notostack install` and `uninstall`
 
@@ -75,11 +75,14 @@ If uv is missing, the scripts download Astral's installer for uv 0.11.23, check 
 notostack install --dry-run                 # show every change as a diff, write nothing
 notostack install                           # asks per item: hook, CLAUDE.md block, gateway
 notostack install --yes --accept-license litellm   # no questions; --yes never accepts a license
+notostack install --yes --only hook         # only the hook; --only is repeatable: hook, rules, gateway
 notostack uninstall --dry-run
 notostack uninstall [--purge-secrets]
 ```
 
-`install` changes only these, all recorded in `<home>/manifest.json` (which it creates, with a `manifest.json.lock` beside it): one hook group in `~/.claude/settings.json`, one marked `routing` block in `~/.claude/CLAUDE.md`, and with `--accept-license litellm` the gateway under `<home>/gateway` (Linux and macOS; it uses the network and takes about 600 to 700 MB of disk). It never edits shell profiles, `settings.local.json`, project settings or the ledger, and it does not reinstall notostack (use `--secrets` on the install script for the extra). Without a terminal and without `--yes` it changes nothing and exits 1. `uninstall` removes what the manifest records in reverse order, keeps your ledger and other files in `<home>`, keeps stored secrets unless you pass `--purge-secrets`, and removes `manifest.json` and an empty `<home>`. Exit codes: 0 done, up to date or dry run; 1 refused or failed; 2 unknown tool name. Run `uninstall` before removing the tool: the hook command points into the tool's own Python.
+`install` changes only these, all recorded in `<home>/manifest.json` (which it creates, with a `manifest.json.lock` beside it): one hook group in `~/.claude/settings.json`, one marked `routing` block in `~/.claude/CLAUDE.md`, and with `--accept-license litellm` the gateway under `<home>/gateway` (Linux and macOS; it uses the network and takes about 600 to 700 MB of disk). It never edits shell profiles, `settings.local.json`, project settings or the ledger, and it does not reinstall notostack (use `--secrets` on the install script for the extra). Without a terminal and without `--yes` it changes nothing and exits 1. `--only ITEM` (repeatable: `hook`, `rules`, `gateway`) limits every mode, `--dry-run`, `--yes` and the questions, to those items. A dry run that would install the gateway also prints its license text, and records no consent. `uninstall` removes what the manifest records in reverse order, keeps your ledger and other files in `<home>`, keeps stored secrets unless you pass `--purge-secrets`, and removes `manifest.json` and an empty `<home>`. Exit codes: 0 done, up to date or dry run; 1 refused or failed; 2 unknown tool name or `--only` item. Run `uninstall` before removing the tool: the hook command points into the tool's own Python.
+
+`manifest.json.lock` and `ledger.json.lock` in `<home>` are lock files that stop two notostack processes writing the same file at once. They are empty and safe to leave. `uninstall` removes `manifest.json.lock` with the manifest and keeps `ledger.json.lock` with the ledger.
 
 ## Routing and quota ledger
 
@@ -170,11 +173,13 @@ Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` recor
 `notostack install` adds the hook and the advice to Claude Code's user settings (`~/.claude`), through `notostack.claude_hooks.install` and `notostack.shared_rules.install`.
 
 - One `PreToolUse` hook group in `settings.json`, matching the `Agent` tool (and its older name `Task`). When Claude starts a subagent, the hook maps its `subagent_type` to a task type with the `subagents` table in `rules.json`, estimates the size from the prompt (4 characters per token), and routes it among the Claude tiers. If the call names no model, the hook sets the routed tier. If it names a higher tier, the hook lowers it. A lower or equal tier, or a model outside haiku, sonnet and opus, is left alone. Each change comes with a note to Claude naming the new model and the reason.
-- A marked block in `CLAUDE.md` with the shared rules: routing advice rendered from the template `shared_rules.md` and `rules.json`. The block suggests `notostack run` only when your catalog has a `local` or `free` model, so run `notostack install` again after adding one. Put your own `<home>/shared_rules.md` there to change the wording. It can use `$tiers`, `$task_rules`, `$subagents` and `$run_advice` (empty without such a model), and any other `$` must be written `$$`. The markers are HTML comments, which Claude Code strips before reading the file. Claude Code's `CLAUDE.md` is the only target for now. Other agents come after V1.
+- A marked block in `CLAUDE.md` with the shared rules: routing advice rendered from the template `shared_rules.md` and `rules.json`. The block names only tiers that have a model in your catalog: a rule whose minimum tier has none shows the next tier up that has one (the tier the router would use), or `no model`. It suggests `notostack run` only when your catalog has a `local` or `free` model, so run `notostack install` again after changing the catalog. Put your own `<home>/shared_rules.md` there to change the wording. It can use `$tiers`, `$task_rules`, `$subagents` and `$run_advice` (empty without such a model), and any other `$` must be written `$$`. The markers are HTML comments, which Claude Code strips before reading the file. Claude Code's `CLAUDE.md` is the only target for now. Other agents come after V1.
 
 The hook fails open: if notostack itself fails, the call goes ahead unchanged. It never blocks a call and never changes permission prompts. There is no switch to turn it off; uninstalling removes it. `uninstall` removes only the group notostack added, even after Claude Code has reordered `settings.json`, and deletes a key or file only if notostack created it.
 
 Each decision, changed or not, is appended as one JSON line to `<home>/hook_log.jsonl`: time, session and tool-use ids, subagent type, task type, estimated size, requested model, routed tier and whether it changed. Never the prompt. Past 5 MB the file is renamed to `hook_log.jsonl.1`, replacing the previous one. A failure to write the log never changes the hook's answer. `uninstall` keeps the log, like the ledger.
+
+If the `--home` directory in the hook command no longer exists, the hook still routes, with the shipped rules and catalog and no ledger, and writes no log (it never creates the directory).
 
 ## Measuring: `notostack report`
 
@@ -245,7 +250,7 @@ uv run python -m unittest discover -s tests
 - The gateway's port protections have been run on Linux; on macOS they run only in CI, with a stand-in proxy.
 - What has not been verified (Phase 1 close, 2026-12-07): native keychains other than Linux Secret Service (a fake backend only; Secret Service and the encrypted file were run on Linux on 2026-12-09); the gateway on macOS (stub proxy only) and with the `pc` profile (llama-swap; never run); Claude Code on Windows and macOS (the Claude adapter, the hook and `install` ran against a stub `claude` there); a model mismatch and a real `is_error` result (stubs only). `install` and `uninstall` were run against a real `~/.claude` on one Linux machine only; start with `notostack install --dry-run`.
 - Python 3.10 is the declared floor. The test suite passes on Linux, Windows and macOS CI with Python 3.10, 3.12 and 3.14.
-- Installs are not offline. `uv tool install` fetches the build backend `uv_build==0.11.23` from PyPI. It is pinned by version, not by hash.
+- Installs are not offline. With uv 0.11.23, the version the install scripts install, uv builds notostack with its own built-in copy of the build backend and downloads none (checked 2026-12-18). With another uv version, `uv tool install` fetches the build backend `uv_build==0.11.23` from PyPI, pinned by version, not by hash. The `secrets` extra is pinned by exact version, not by hash.
 - Python for notostack is not pinned by the installer. If no Python 3.10 or newer is found, uv may download a managed one.
 - The uv installer is pinned by SHA-256: `install.sh` `f2217f2fe451df47895a580143e2707b59c995186b47dfaa2e92b1aedf0dc764`, `install.ps1` `3f0d49a6eb9953866012065b6f119e2431d9e93d51455f7a55543002207d0183`.
 - CI runs a real install, reinstall and uninstall round trip with `install.sh` on Linux and macOS and with `install.ps1` on Windows PowerShell 5.1 and pwsh. Other shells and OS versions are not tested.

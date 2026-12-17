@@ -7,6 +7,10 @@ Claude Code updates no longer need a notostack release (DECISIONS ev).
 - No Claude Code version is pinned, and the "verified against 2.1.339" warning on every `run` is gone. The adapter depends on the flags it passes and the JSON fields it reads. If an update removes a flag, Claude Code refuses the call and the attempt fails with a message naming the flag; `run` escalates as before, and no call runs without `--restricted` and `--tools ""`.
 - `notostack doctor` checks Claude Code (its version, and that `claude --help` lists every flag notostack uses), that the recorded hook is still in `settings.json` and its Python exists, and, when installed, whether the gateway runs. A missing `claude` is a warning, not a failure.
 - Measurement, for the v1.0.0 decision: the hook logs each decision (never the prompt) to `<home>/hook_log.jsonl`, and the new read-only `notostack report` estimates Claude Code usage and cost per model from its transcripts, matches the hook's changes to their subagents, and prices the same tokens on the requested model. Prices come from `data/prices.json` (list prices, 2026-12-18).
+- `notostack install --only ITEM` (repeatable: `hook`, `rules`, `gateway`) limits a dry run, `--yes` or the questions to those items, so `install --yes --only hook` adds the hook alone.
+- The CLAUDE.md block names only tiers that have a model in the catalog; each rule shows the tier the router would use. The block text changes on the next `notostack install`.
+- `install --dry-run --accept-license litellm` prints the license text the real install would show, and still records nothing.
+- README: lock files, uv's own installer messages, the hook with a missing `--home`, and when `uv_build` is downloaded at all.
 
 ## v0.9.4 - 2026-12-18, patch
 

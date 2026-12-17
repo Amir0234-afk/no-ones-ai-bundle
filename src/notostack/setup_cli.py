@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from notostack import claude_hooks, gateway, shared_rules
-from notostack.consent import is_accepted_answer
+from notostack.consent import has_consent, is_accepted_answer, license_lines
 from notostack.gateway import GatewayError
 from notostack.manifest import LOCK_SUFFIX, Manifest, ManifestError, read_manifest
 from notostack.jsonkey import parse_object, serialize_like
 from notostack.markers import HTML_STYLE, upsert_block
 from notostack.paths import MANIFEST_FILENAME
-from notostack.registry import find_tool
+from notostack.registry import ToolSpec, find_tool
 from notostack.secretstore import SecretsError, delete_secret
 
 if TYPE_CHECKING:
@@ -143,14 +143,30 @@ def _gateway_plan(accepted: frozenset[str], home: Path) -> tuple[str, bool]:
             f"(hash-pinned {GATEWAY_TOOL}; uses the network)"), True
 
 
-def _install_gateway(ctx: "Context", accepted: frozenset[str], interactive: bool) -> bool:
+def _gateway_spec(ctx: "Context") -> ToolSpec:
     spec = find_tool(ctx.registry(), GATEWAY_TOOL)
     if spec is None:
         raise GatewayError(f"{GATEWAY_TOOL} is not in the tool registry")
+    return spec
+
+
+def _install_gateway(ctx: "Context", accepted: frozenset[str], interactive: bool) -> bool:
     return gateway.install(
-        ctx.home(), spec, accepted=accepted, ask=ctx.ask if interactive else None, write=print,
+        ctx.home(), _gateway_spec(ctx), accepted=accepted, ask=ctx.ask if interactive else None, write=print,
         clock=ctx.clock, run=ctx.gateway_run,
     )
+
+
+def _preview_license(ctx: "Context", home: Path) -> None:
+    """Dry run: print the license text the install would show before installing the gateway. Records nothing.
+
+    Like the install, it prints nothing when consent is already recorded.
+    """
+    spec = _gateway_spec(ctx)
+    if has_consent(read_manifest(home), spec.tool, spec.pinned_version):
+        return
+    for line in license_lines(spec):
+        print(line)
 
 
 def _selected(args: argparse.Namespace) -> frozenset[str]:
@@ -216,6 +232,8 @@ def run_install(args: argparse.Namespace, ctx: "Context") -> int:
         if items or requested:
             print(f"manifest: {home / MANIFEST_FILENAME} records these changes (used by uninstall)")
         if args.dry_run:
+            if requested:
+                _preview_license(ctx, home)
             print("dry run: nothing was written")
             return 0
         applied = _apply_items(ctx, items, args.yes)

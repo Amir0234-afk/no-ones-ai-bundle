@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -493,6 +494,15 @@ class GatewayStepTests(Sandbox):
         self.assertEqual((code, self.asked), (0, []))
 
     @POSIX_ONLY
+    @OFFERS_GATEWAY
+    def test_the_dry_run_prints_no_license_once_consent_is_recorded(self):
+        self.install("--accept-license", "litellm")
+        shutil.rmtree(self.home / "gateway")  # consent stays in the manifest; the install would not ask again
+        out = self.run_cli("install", "--dry-run", "--accept-license", "litellm")[1]
+        self.assertIn("will create", out)
+        self.assertNotIn("License:", out)
+
+    @POSIX_ONLY
     def test_the_license_text_is_printed_before_the_flag_installs_anything(self):
         text = f"License: {load_bundled_registry()[0].license}"
         for tty in (False, True):
@@ -527,7 +537,20 @@ class GatewayStepTests(Sandbox):
             self.assertNotIn("License:", self.install("--accept-license", "litellm"))
         with OFFERS_GATEWAY:
             self.assertNotIn("License:", self.install())
-            self.assertNotIn("License:", self.install("--dry-run", "--accept-license", "litellm"))
+            self.assertNotIn("License:", self.run_cli("install", "--dry-run")[1])
+
+    @OFFERS_GATEWAY
+    def test_the_dry_run_shows_the_license_text_and_records_nothing(self):
+        spec = load_bundled_registry()[0]
+        before = self.snapshot()
+        code, out, err = self.run_cli("install", "--dry-run", "--accept-license", "litellm")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"Tool:    {spec.tool} {spec.pinned_version}", out)
+        self.assertEqual(out.count(f"License: {spec.license}"), 1)
+        self.assertIn(f"URL:     {spec.license_url}", out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.home / "manifest.json").exists())
+        self.assertEqual(self.uv.calls, [])
 
     def test_windows_skips_the_gateway(self):
         with mock.patch("notostack.setup_cli.GATEWAY_SUPPORTED", False):

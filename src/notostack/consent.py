@@ -39,10 +39,18 @@ def record_consent(manifest: Manifest, spec: ToolSpec, when: datetime) -> Manife
     return replace(manifest, tools=(*manifest.tools, entry))
 
 
+def license_lines(spec: ToolSpec) -> tuple[str, ...]:
+    """The tool, its license and its license URL: what an accept question shows."""
+    return (
+        f"Tool:    {spec.tool} {spec.pinned_version}",
+        f"License: {spec.license}",
+        f"URL:     {spec.license_url}",
+    )
+
+
 def _show(spec: ToolSpec, write: Write) -> None:
-    write(f"Tool:    {spec.tool} {spec.pinned_version}")
-    write(f"License: {spec.license}")
-    write(f"URL:     {spec.license_url}")
+    for line in license_lines(spec):
+        write(line)
 
 
 def _prompt(ask: Ask) -> bool:

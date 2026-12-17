@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "notostack"
-version = "0.9.3"
+version = "0.9.4"
 description = "No One's AI bundle: deterministic model router, quota ledger and Claude Code subagent hook"
 readme = "README.md"
 license = "MIT"
@@ -53,10 +53,10 @@ secrets = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Amir0234-afk/no-ones-ai-bundle"
-Repository = "https://github.com/Amir0234-afk/no-ones-ai-bundle"
-Issues = "https://github.com/Amir0234-afk/no-ones-ai-bundle/issues"
-Changelog = "https://github.com/Amir0234-afk/no-ones-ai-bundle/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/No-ones-studio/no-ones-ai-bundle"
+Repository = "https://github.com/No-ones-studio/no-ones-ai-bundle"
+Issues = "https://github.com/No-ones-studio/no-ones-ai-bundle/issues"
+Changelog = "https://github.com/No-ones-studio/no-ones-ai-bundle/blob/main/CHANGELOG.md"
 
 [project.scripts]
 notostack = "notostack.cli:main"

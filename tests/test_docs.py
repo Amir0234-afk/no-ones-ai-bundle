@@ -83,6 +83,13 @@ class ReadmeTests(unittest.TestCase):
         self.assertNotRegex(self.readme, r"`(un)?install`[^.]{0,40}\b(is|are) (a )?stubs?\b")
 
 
+class RepositoryMoveTests(unittest.TestCase):
+    def test_user_facing_files_point_at_the_current_owner(self):
+        for name in ("README.md", "pyproject.toml", "SECURITY.md", "CONTRIBUTING.md"):
+            self.assertNotIn("Amir0234-afk", read(name), name)
+        self.assertIn("github.com/No-ones-studio/no-ones-ai-bundle", read("pyproject.toml"))
+
+
 class SecurityPolicyTests(unittest.TestCase):
     def test_current_line_is_supported_and_old_one_is_not(self):
         text = read("SECURITY.md")
@@ -96,7 +103,7 @@ class ChangelogTests(unittest.TestCase):
     def test_current_version_is_first_and_older_ones_are_marked(self):
         sections = re.split(r"^## ", read("CHANGELOG.md"), flags=re.M)[1:]
         self.assertTrue(sections[0].startswith(f"v{__version__} "), sections[0][:20])
-        tagged = ("v0.1.", "v0.9.2 ")  # releases that have a git tag; every other older entry is an untagged milestone
+        tagged = ("v0.1.", "v0.9.2 ", "v0.9.3 ")  # releases that have a git tag; every other older entry is an untagged milestone
         older = [s for s in sections[1:] if not s.startswith(tagged)]
         self.assertGreaterEqual(len(older), 9)
         for section in older:

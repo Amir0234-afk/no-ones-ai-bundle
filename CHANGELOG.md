@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.4 - unreleased
+
+The repository moved to the No-ones-studio organization: https://github.com/No-ones-studio/no-ones-ai-bundle. Old links redirect. No code change.
+
+- README clone commands and the project URLs in `pyproject.toml` point at the new location.
+- Links to earlier CI runs and commits in this file and in `SOT.md` keep the old address, which redirects.
+
 ## v0.9.3 - 2026-12-16, patch
 
 Merged to `main` as 0fc927f and tagged `v0.9.3`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49625759354) and on `main` (https://github.com/Amir0234-afk/no-ones-ai-bundle/actions/runs/49634688217). No GitHub Release.

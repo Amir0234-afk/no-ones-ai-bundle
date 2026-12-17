@@ -4,7 +4,7 @@ A command-line tool for Claude Code users: a deterministic model router with a l
 
 Savings depend on how much of your work goes through `notostack run` and subagents; your main Claude Code session is not routed. **No end-to-end saving has been measured.**
 
-**Status: public beta (0.9.3).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet.
+**Status: public beta (0.9.4).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet.
 
 - **Proven** by hand on one Linux x86_64 machine with Claude Code 2.1.339 (2026-12-09, on 0.9.1; 0.9.2 and 0.9.3 change documents, what is printed and one install message only): the install script, `install` and `uninstall` against a real `~/.claude` (the files came back byte-identical), `route` and the ledger, the subagent hook in a live call, one Claude tier call, the gateway with a local Ollama model (`laptop` profile), its refusal of another program on port 4000, and secrets in Linux Secret Service and in the encrypted file. On 2026-12-15 the install, `notostack install` and undo commands of this README were also run from a fresh clone of `main` in a throwaway home.
 - **CI only:** the test suite on Linux, Windows and macOS (Python 3.10, 3.12, 3.14); the install scripts on Linux, macOS, Windows PowerShell 5.1 and pwsh; the gateway on macOS, with a stand-in proxy instead of LiteLLM.
@@ -24,7 +24,7 @@ Savings depend on how much of your work goes through `notostack run` and subagen
 Linux and macOS:
 
 ```
-git clone https://github.com/Amir0234-afk/no-ones-ai-bundle.git
+git clone https://github.com/No-ones-studio/no-ones-ai-bundle.git
 cd no-ones-ai-bundle
 sh install.sh
 notostack install --dry-run
@@ -34,7 +34,7 @@ notostack install
 Windows (PowerShell):
 
 ```
-git clone https://github.com/Amir0234-afk/no-ones-ai-bundle.git
+git clone https://github.com/No-ones-studio/no-ones-ai-bundle.git
 cd no-ones-ai-bundle
 powershell -ExecutionPolicy Bypass -File install.ps1
 notostack install --dry-run

@@ -174,6 +174,22 @@ Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` recor
 
 The hook fails open: if notostack itself fails, the call goes ahead unchanged. It never blocks a call and never changes permission prompts. There is no switch to turn it off; uninstalling removes it. `uninstall` removes only the group notostack added, even after Claude Code has reordered `settings.json`, and deletes a key or file only if notostack created it.
 
+Each decision, changed or not, is appended as one JSON line to `<home>/hook_log.jsonl`: time, session and tool-use ids, subagent type, task type, estimated size, requested model, routed tier and whether it changed. Never the prompt. Past 5 MB the file is renamed to `hook_log.jsonl.1`, replacing the previous one. A failure to write the log never changes the hook's answer. `uninstall` keeps the log, like the ledger.
+
+## Measuring: `notostack report`
+
+```
+notostack report [--days 7] [--json] [--claude-dir ~/.claude]
+```
+
+Reads only, and makes no network call. For the last `--days` days it prints:
+
+- Claude Code usage from its transcripts in `~/.claude/projects`, per model, split into main session and subagents: input, output, cache writes (5 minute and 1 hour), cache reads, and a cost at list prices. A response Claude Code wrote on several lines is counted once.
+- The hook's decisions from `hook_log.jsonl`, per requested and routed model. A changed decision is matched to its subagent's transcript, and the same tokens are priced on the requested model. That difference is an estimate: the requested model might have used a different number of tokens. A subagent call that named no model has no counterfactual, because the model Claude Code would have picked is not known.
+- notostack's own ledger, per tier.
+
+Costs use `data/prices.json` (Anthropic's list prices, with the date they were copied). They are estimates, not your bill; subscription use is not billed per token. A model missing from the price list shows its tokens with the cost `unknown`.
+
 ## Gateway (LiteLLM)
 
 ```

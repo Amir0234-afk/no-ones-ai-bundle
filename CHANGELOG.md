@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.9.4 - unreleased
+## v0.9.4 - 2026-12-18, patch
+
+Merged to `main` as 826e90c and tagged `v0.9.4`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50171707031) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50176583163). No GitHub Release.
 
 The repository moved to the No-ones-studio organization: https://github.com/No-ones-studio/no-ones-ai-bundle. Old links redirect. No code change.
 

@@ -8,6 +8,7 @@ environment, the prompt on stdin, and no tools, hooks, plugins, skills or projec
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -17,13 +18,11 @@ from typing import Any
 from notostack.adapters import REQUEST_TIMEOUT_SECONDS, Adapter, AdapterError, Completion
 from notostack.ledger import Warn, warn_stderr
 
-# The Claude Code version this adapter and the routing hook were verified against (DECISIONS ck).
-CLAUDE_CODE_VERSION = "2.1.339"
 CLAUDE_COMMAND = ("claude",)
 WORKDIR_NAME = "claude"
 LANG_VALUE = "C.UTF-8"
-VERSION_TIMEOUT_SECONDS = 30.0
 ERROR_SNIPPET_CHARS = 200
+UNKNOWN_OPTION_PATTERN = re.compile(r"unknown option '([^']+)'")
 # --restricted ignores user, project and local settings (so no hooks or plugins), --tools "" gives the
 # model no tools, and the rest keep MCP servers, skills and session files out of a scripted call.
 CLAUDE_FLAGS = (
@@ -33,6 +32,9 @@ CLAUDE_FLAGS = (
 # process there needs to start; claude itself was verified on Linux only.
 ENV_NAMES = ("PATH", "HOME", "TMPDIR")
 ENV_NAMES_WINDOWS = ("SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP")
+# Every flag the call uses. The doctor checks Claude Code's help text for these, so an update that drops
+# one is reported before it is needed. A flag in CLAUDE_FLAGS with an empty value ("--tools", "") counts once.
+REQUIRED_FLAGS = ("-p", "--model", "--output-format", *(flag for flag in CLAUDE_FLAGS if flag.startswith("-")))
 
 
 def child_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -92,6 +94,17 @@ def parse_result(stdout: str, requested: str, warn: Warn, failure: str | None = 
     return answered
 
 
+def _exit_failure(returncode: int, stderr: str) -> str | None:
+    """Why a non-zero exit is a failed attempt, or None when claude exited 0."""
+    if returncode == 0:
+        return None
+    match = UNKNOWN_OPTION_PATTERN.search(stderr)
+    if match is not None:
+        return (f"this Claude Code version does not accept {match.group(1)}, a flag notostack needs; "
+                f"an update may have removed it (claude exit {returncode})")
+    return f"claude exit {returncode}: {_snippet(stderr)}"
+
+
 def _workdir(home: Path) -> Path:
     path = home / WORKDIR_NAME
     try:
@@ -99,22 +112,6 @@ def _workdir(home: Path) -> Path:
     except OSError as exc:
         raise AdapterError(f"cannot create the claude working directory {path}: {type(exc).__name__}") from None
     return path
-
-
-def _check_version(argv: Sequence[str], env: Mapping[str, str], cwd: Path, warn: Warn) -> None:
-    try:
-        done = subprocess.run(
-            [*argv, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", env=dict(env), cwd=cwd, timeout=VERSION_TIMEOUT_SECONDS,
-        )
-        words = done.stdout.split()
-        found = words[0] if done.returncode == 0 and words else None
-    except (OSError, subprocess.SubprocessError):
-        found = None
-    if found is None:
-        warn(f"could not read the claude version; notostack was verified against {CLAUDE_CODE_VERSION}")
-    elif found != CLAUDE_CODE_VERSION:
-        warn(f"claude is {found}; notostack was verified against {CLAUDE_CODE_VERSION}. Continuing.")
 
 
 def claude_cli(
@@ -126,19 +123,14 @@ def claude_cli(
     timeout: float = REQUEST_TIMEOUT_SECONDS,
 ) -> Adapter:
     """Adapter for the Claude tiers. `command` is the claude launcher (a stub in tests)."""
-    version_checked = False
 
     def complete(model_id: str, prompt: str) -> Completion:
-        nonlocal version_checked
         executable = shutil.which(command[0])
         if executable is None:
             raise AdapterError(f"{command[0]} not found on PATH (is Claude Code installed?)")
         argv = [executable, *command[1:]]
         env = child_environment(os.environ if environ is None else environ)
         cwd = _workdir(home)
-        if not version_checked:
-            version_checked = True
-            _check_version(argv, env, cwd, warn)
         call = [*argv, "-p", "--model", model_id, "--output-format", "json", *CLAUDE_FLAGS]
         try:
             # The prompt goes on stdin, so claude never waits on an inherited stdin (DECISIONS cu).
@@ -150,7 +142,7 @@ def claude_cli(
             raise AdapterError(f"claude timed out after {timeout:g} s") from None
         except OSError as exc:
             raise AdapterError(f"cannot run claude: {type(exc).__name__}") from None
-        failure = f"claude exit {done.returncode}: {_snippet(done.stderr)}" if done.returncode != 0 else None
+        failure = _exit_failure(done.returncode, done.stderr)
         return parse_result(done.stdout, model_id, warn, failure)
 
     return complete

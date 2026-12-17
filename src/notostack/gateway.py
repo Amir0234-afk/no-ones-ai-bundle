@@ -126,8 +126,12 @@ def lock_name(system: str | None = None, machine: str | None = None) -> str:
     return name
 
 
+def is_supported() -> bool:
+    return os.name != "nt"
+
+
 def _require_posix() -> None:
-    if os.name == "nt":
+    if not is_supported():
         raise GatewayError(UNSUPPORTED_HINT)
 
 

@@ -9,7 +9,7 @@ from unittest import mock
 from helpers_claude import Stub, result_json, user_environ
 
 from notostack.adapters import AdapterError, build_adapters
-from notostack.claude_adapter import CLAUDE_CODE_VERSION, claude_cli
+from notostack.claude_adapter import REQUIRED_FLAGS, claude_cli
 
 PROMPT = "rename x to y, naïve café ✓"
 USER_ENVIRON = user_environ(
@@ -38,8 +38,11 @@ class ClaudeAdapterTests(unittest.TestCase):
                              environ=USER_ENVIRON, timeout=timeout)
         return stub, adapter
 
-    def test_version_constant(self):
-        self.assertEqual(CLAUDE_CODE_VERSION, "2.1.339")
+    def test_required_flags_are_the_flags_the_call_uses(self):
+        self.assertEqual(REQUIRED_FLAGS, (
+            "-p", "--model", "--output-format", "--no-session-persistence", "--restricted", "--tools",
+            "--strict-mcp-config", "--disable-slash-commands",
+        ))
 
     def test_success_is_parsed(self):
         stub, adapter = self.adapter(result_json("renamed", cost=0.0123))
@@ -75,10 +78,45 @@ class ClaudeAdapterTests(unittest.TestCase):
         stub, adapter = self.adapter(result_json())
         with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
             adapter("haiku", PROMPT)
-        run_call = [call for call in run.call_args_list if call.args[0][-1:] != ["--version"]][0]
-        self.assertEqual(run_call.kwargs.get("input"), PROMPT)
-        self.assertNotIn("stdin", run_call.kwargs)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.kwargs.get("input"), PROMPT)
+        self.assertNotIn("stdin", run.call_args.kwargs)
         self.assertEqual(stub.seen()["stdin"], PROMPT)
+
+    def test_each_completion_is_exactly_one_claude_call_and_never_a_version_call(self):
+        stub, adapter = self.adapter(result_json())
+        adapter("haiku", PROMPT)
+        adapter("haiku", PROMPT)
+        self.assertEqual(stub.invocations(), 2)
+        self.assertNotIn("--version", stub.seen()["argv"])
+        self.assertEqual(self.warnings, [])
+
+    def test_unknown_option_names_the_flag_and_is_a_failed_attempt(self):
+        _, adapter = self.adapter(
+            "", exit_code=1, stderr="error: unknown option '--strict-mcp-config'\n")
+        with self.assertRaises(AdapterError) as caught:
+            adapter("haiku", PROMPT)
+        message = str(caught.exception)
+        self.assertIn("does not accept --strict-mcp-config", message)
+        self.assertIn("notostack needs", message)
+        self.assertIsNone(caught.exception.completion)
+        self.assertIsNone(caught.exception.headers)
+
+    def test_unknown_option_with_usage_still_counts_the_usage(self):
+        _, adapter = self.adapter(
+            result_json(cost=0.02), exit_code=1, stderr="error: unknown option '--tools'\n")
+        with self.assertRaisesRegex(AdapterError, "does not accept --tools") as caught:
+            adapter("haiku", PROMPT)
+        self.assertEqual((caught.exception.completion.tokens, caught.exception.completion.cost_usd), (731, 0.02))
+
+    def test_unknown_option_without_a_parsable_flag_keeps_the_generic_message(self):
+        _, adapter = self.adapter("", exit_code=1, stderr="error: something else\n")
+        with self.assertRaisesRegex(AdapterError, "^claude exit 1: error: something else$"):
+            adapter("haiku", PROMPT)
+
+    def test_unknown_option_on_a_zero_exit_is_not_treated_as_a_failure_message(self):
+        _, adapter = self.adapter(result_json(), stderr="warning: unknown option '--x'\n")
+        self.assertEqual(adapter("haiku", PROMPT).text, "ok")
 
     def test_output_without_usable_usage_is_a_failed_attempt_that_records_nothing(self):
         bad = {
@@ -162,32 +200,12 @@ class ClaudeAdapterTests(unittest.TestCase):
         adapter("opus", PROMPT)
         self.assertEqual(self.warnings, [])
 
-    def test_other_claude_version_warns_once_and_the_call_goes_on(self):
-        stub, adapter = self.adapter(result_json(), version="2.1.400 (Claude Code)")
-        self.assertEqual(adapter("haiku", PROMPT).text, "ok")
-        adapter("haiku", PROMPT)
-        self.assertEqual(stub.version_calls(), 1)
-        self.assertEqual(len(self.warnings), 1)
-        self.assertIn("2.1.400", self.warnings[0])
-        self.assertIn(CLAUDE_CODE_VERSION, self.warnings[0])
-
-    def test_expected_version_does_not_warn(self):
-        _, adapter = self.adapter(result_json())
-        adapter("haiku", PROMPT)
-        self.assertEqual(self.warnings, [])
-
-    def test_failing_version_command_warns_and_the_call_goes_on(self):
-        _, adapter = self.adapter(result_json(), version="", version_exit=1)
-        self.assertEqual(adapter("haiku", PROMPT).text, "ok")
-        self.assertEqual(len(self.warnings), 1)
-
-    def test_a_launch_failure_is_a_failed_attempt_and_the_version_check_only_warns(self):
+    def test_a_launch_failure_is_a_failed_attempt(self):
         _, adapter = self.adapter(result_json())
         with mock.patch.object(subprocess, "run", side_effect=PermissionError("denied")):
             with self.assertRaisesRegex(AdapterError, "cannot run claude: PermissionError"):
                 adapter("haiku", PROMPT)
-        self.assertEqual(len(self.warnings), 1)
-        self.assertIn("could not read the claude version", self.warnings[0])
+        self.assertEqual(self.warnings, [])
 
     def test_working_directory_failure_is_a_failed_attempt(self):
         (self.home / "claude").write_text("a file, not a directory")

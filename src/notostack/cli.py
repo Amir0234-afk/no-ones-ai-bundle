@@ -3,7 +3,7 @@ import getpass
 import sys
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -73,7 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run_doctor(args: argparse.Namespace, context: Context) -> int:
-    checks = run_checks(context.environment(context.registry()))
+    inputs = replace(context.environment(context.registry()), home=context.home())
+    checks = run_checks(inputs)
     print(render_json(checks) if args.json else render_text(checks), end="")
     return exit_code(checks)
 

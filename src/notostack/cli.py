@@ -18,6 +18,8 @@ from notostack.gateway_cli import run as run_gateway
 from notostack.manifest import empty_manifest
 from notostack.paths import notostack_home
 from notostack.registry import ToolSpec, find_tool, load_bundled_registry
+from notostack.report_cli import add_parsers as add_report_parsers
+from notostack.report_cli import run as run_report
 from notostack.routing_cli import add_parsers as add_routing_parsers
 from notostack.routing_cli import run as run_routing
 from notostack.routing_cli import run_task_command
@@ -66,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     consent.add_argument("tool")
     consent.add_argument("--accept-license", action="store_true", help="accept without prompting")
     add_routing_parsers(subcommands)
+    add_report_parsers(subcommands)
     add_secret_parsers(subcommands)
     add_gateway_parsers(subcommands)
     add_setup_parsers(subcommands)
@@ -120,4 +123,6 @@ def main(argv: list[str] | None = None, context: Context | None = None) -> int:
         return run_secrets(args, active.home(), active.secret_store, active.is_tty, active.read_secret)
     if args.command == "run":
         return run_task_command(args, active.home(), active.epoch, active.adapters)
+    if args.command == "report":
+        return run_report(args, active.home(), active.claude_dir(), active.epoch())
     return run_install(args, active) if args.command == "install" else run_uninstall(args, active)

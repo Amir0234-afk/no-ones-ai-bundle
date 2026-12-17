@@ -1,6 +1,6 @@
 # No One's AI bundle: Source of Truth
 
-Snapshot: 2026-12-16, v0.9.3, released: merge commit 0fc927f on `main`, tag `v0.9.3`, a patch on the v0.9.2 public beta (bf4c532, tag `v0.9.2`; DECISIONS ep, er, es, et). Chapter closed: see section 13. v0.9.1 passed a retest on one real Linux machine (DECISIONS en). No v1.0.0 until the owner decides; no token saving has been measured. Test count: 499 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
+Snapshot: 2026-12-18, v0.9.4 (unreleased, on `phase1`), after v0.9.3, released: merge commit 0fc927f on `main`, tag `v0.9.3`, a patch on the v0.9.2 public beta (bf4c532, tag `v0.9.2`; DECISIONS ep, er, es, et). Chapter closed: see section 13. v0.9.1 passed a retest on one real Linux machine (DECISIONS en). No v1.0.0 until the owner decides; no token saving has been measured. Test count: 499 on Linux, coverage 97%. Built from ROADMAP, DECISIONS, ARCHITECTURE, CHANGELOG, CONTRIBUTING and the 2026-12-03 audit.
 
 ## 0. How to use this file
 
@@ -18,7 +18,7 @@ Snapshot: 2026-12-16, v0.9.3, released: merge commit 0fc927f on `main`, tag `v0.
 | Home dir | `$NOTOSTACK_HOME`, default `~/.notostack` |
 | Owner / brand | No One's Studio |
 | License | MIT, holder "No One's Studio", 2026 |
-| Repo | `Amir0234-afk/no-ones-ai-bundle`, public since 2026-12-03. Private vulnerability reporting is on. |
+| Repo | `No-ones-studio/no-ones-ai-bundle` (transferred from `Amir0234-afk/no-ones-ai-bundle` on 2026-12-18; old links redirect), public since 2026-12-03. Private vulnerability reporting is on. |
 | Branch | `main` |
 | Runtime | Python 3.10+, managed with uv |
 | Platforms | Native Windows, Linux, macOS |

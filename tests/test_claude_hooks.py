@@ -144,7 +144,7 @@ class InstallTests(unittest.TestCase):
     def test_installed_command_runs_the_hook(self):
         group = hook_group(self.home)
         hook = group["hooks"][0]
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"prompt": "p"}}
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"prompt": "p", "subagent_type": "Explore"}}
         done = subprocess.run([hook["command"], *hook["args"]], input=json.dumps(payload).encode(),
                               capture_output=True, timeout=hook["timeout"] * 3)
         self.assertEqual(done.returncode, 0, done.stderr)

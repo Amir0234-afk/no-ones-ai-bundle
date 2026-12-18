@@ -138,8 +138,8 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 
 - Installed by `claude_hooks.install(home)`: one group `{"matcher": "Agent|Task", "hooks": [{"type": "command", "command": <python>, "args": ["-m", "notostack.hook_handler", "--home", <home>], "timeout": 10}]}` in `~/.claude/settings.json` under `hooks.PreToolUse`, and a block `routing` (HTML comment markers) in `~/.claude/CLAUDE.md`.
 - The manifest records each group exactly, with `created` (`file`, `hooks_key`, `event` or `none`). Uninstall removes equal groups and deletes the array, key or file only if notostack created it and it is empty. Reinstall replaces the recorded group.
-- Rewrite rule (owner): the routed tier is `route(task type, size, Claude models, rules, ledger, min_tier=haiku)`. With no model, it is set. Above the routed tier, it is lowered. Lower, equal or outside the ladder, it is left alone. The output is `updatedInput` plus `additionalContext`, with no `permissionDecision`.
-- Task type: `subagents[subagent_type]`, else `subagents["*"]`. A missing `subagent_type` means `general-purpose`. Size: characters / 4.
+- Rewrite rule (owner): the routed tier is `route(task type, 0, Claude models, rules, ledger, min_tier=haiku)`, so the smallest size band applies and prompt length is not a signal (DECISIONS fb). With no model, it is set. Above the routed tier, it is lowered. Lower, equal or outside the ladder, it is left alone. The output is `updatedInput` plus `additionalContext`, with no `permissionDecision`.
+- Only types named in the `subagents` table are routed (shipped: `Explore`, `Plan`, `claude-code-guide`, `statusline-setup`). `general-purpose`, custom agents and any other type keep their model, so an agent definition's `model` is never overridden. `fork` is never routed, even when named. A missing `subagent_type` means `general-purpose`. A `"*"` entry is accepted and ignored. An unrouted call is logged with a null `task_type` and `routed_tier`. The size (characters / 4) is logged only. DECISIONS fb.
 - Fails open: exit 0 with no output on any error of its own. No deny or warn mode, no switches.
 
 ### 5.5 Catalog and rules
@@ -148,7 +148,7 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 - Missing override: shipped defaults. A path that exists but is not a readable file (such as a directory) is an error, exit 1.
 - User files are read as `utf-8-sig`.
 - A per-window request or token limit without `window_seconds` is a catalog error.
-- `rules.json` is `{"rules": [...], "subagents": {...}}`. A bare list is still accepted, and then the shipped `subagents` table applies.
+- `rules.json` is `{"rules": [...], "subagents": {...}}`. `subagents` may be left out, and a bare list is still accepted; then the shipped `subagents` table applies.
 - Optional model fields `upstream` (the gateway's upstream model name, default `id`) and `secret` (the secret holding a free API's key). Only the gateway reads them.
 
 ### 5.6 Exit codes

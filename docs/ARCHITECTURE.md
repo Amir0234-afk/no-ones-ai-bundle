@@ -17,7 +17,7 @@
 | `gateway.py` | LiteLLM gateway. `install`/`uninstall` (consent, `<home>/gateway/venv` from a shipped hash lock, `.pth` refusal, binary removal, manifest entry), `render_config` (catalog plus manifest secrets, per profile), `start`/`stop`/`status` (binds 127.0.0.1 itself, scrubbed env, fresh master key, own process group), `key_for` (the key plus the check that the recorded process is still alive). |
 | `gateway_launcher.py` | Run by the gateway venv's python: serves LiteLLM's app with uvicorn on the inherited socket and keeps a duplicate so the port stays taken until the process ends. Pins `LITELLM_VERSION` and the app it imports. |
 | `gateway_cli.py` | The `gateway start`, `gateway stop` and `gateway status` commands. |
-| `hook_handler.py` | Claude Code `PreToolUse` hook, run as `python -m notostack.hook_handler --home <home>`. `HANDLERS` maps tool name to handler, and the installed matcher is built from its keys. `route_subagent` sets or lowers an `Agent` call's model to the routed Claude tier. Fails open. |
+| `hook_handler.py` | Claude Code `PreToolUse` hook, run as `python -m notostack.hook_handler --home <home>`. `HANDLERS` maps tool name to handler, and the installed matcher is built from its keys. `route_subagent` sets or lowers an `Agent` call's model to the routed Claude tier, only for the subagent types the `subagents` table names, never for a fork. Fails open. |
 | `claude_hooks.py` | `install`/`uninstall` of the hook group in `~/.claude/settings.json` (exact-match removal, containers removed only if created). |
 | `shared_rules.py` | The shared rules file. `render` fills the template `data/shared_rules.md` (or `<home>/shared_rules.md`) from `rules.json`. `TARGETS` lists where copies go (the Claude Code `CLAUDE.md` block `routing`). `install`/`uninstall` write and remove the copies as marked blocks, tracked in the manifest `blocks`. |
 | `hook_log.py` | The hook's decision log `<home>/hook_log.jsonl`: `append_record` (one JSON line, created 0600 and tightened if broader, never creates `<home>`, rotates to `.1` past 5 MB) and `read_records`. |
@@ -68,8 +68,8 @@ A request through the gateway: `key_for` reads `proxy.pid`, checks the process a
 Subagent hook (`PreToolUse` on `Agent`):
 
 1. Claude Code runs the hook with the event JSON on stdin. `respond` picks the handler for `tool_name`.
-2. `route_subagent` maps `subagent_type` (default `general-purpose`) to a task type, estimates the size from `prompt`, and calls `router.route` on the Claude models with floor `haiku`. The ledger is read, never written.
-3. If the call has no model, or one above the routed tier, the hook prints `updatedInput` (the whole input with the new `model`) and `additionalContext`. Otherwise it prints nothing. Any exception prints nothing and exits 0.
+2. `route_subagent` maps `subagent_type` (default `general-purpose`) to a task type. A type the table does not name, or a fork, stops here: logged, not changed. Otherwise it calls `router.route` on the Claude models with floor `haiku` and size 0 (the prompt's length is logged, not used). The ledger is read, never written.
+3. If the routed call has no model, or one above the routed tier, the hook prints `updatedInput` (the whole input with the new `model`) and `additionalContext`. Otherwise it prints nothing. Any exception prints nothing and exits 0.
 
 `ledger record`:
 

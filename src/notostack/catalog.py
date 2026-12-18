@@ -9,7 +9,7 @@ TIERS = ("local", "free", "haiku", "sonnet", "opus")
 TASK_TYPES = ("trivial", "explain", "edit", "debug", "review", "refactor", "design")
 CLAUDE_TIERS = ("haiku", "sonnet", "opus")
 RULES_SECTIONS = frozenset({"rules", "subagents"})
-# Key in the subagents table for every subagent type it does not name.
+# Catch-all key that rules.json files before v0.9.7 had to have. Accepted and ignored: an unnamed type is not routed.
 OTHER_SUBAGENTS = "*"
 MODELS_FILENAME = "models.json"
 RULES_FILENAME = "rules.json"
@@ -166,28 +166,31 @@ def parse_models(text: str, source: str = MODELS_FILENAME) -> tuple[Model, ...]:
 
 
 def _rules_sections(text: str, source: str) -> tuple[list[Any], Any]:
-    """rules.json is {"rules": [...], "subagents": {...}}. A bare list (v0.1 to v0.4) is rules only."""
+    """rules.json is {"rules": [...], "subagents": {...}}. Without ``subagents``, or as a bare list
+    (v0.1 to v0.4), it is rules only."""
     data = _load_json(text, source)
     if isinstance(data, list):
         return data, None
-    if not isinstance(data, dict) or data.keys() != RULES_SECTIONS:
-        raise CatalogError(f"{source}: top level must be a list of rules or an object with {sorted(RULES_SECTIONS)}")
+    if not isinstance(data, dict) or "rules" not in data or data.keys() - RULES_SECTIONS:
+        raise CatalogError(f"{source}: top level must be a list of rules or an object with rules and maybe subagents")
     if not isinstance(data["rules"], list):
         raise CatalogError(f"{source}: rules must be a list")
+    if "subagents" not in data:
+        return data["rules"], None
+    if not isinstance(data["subagents"], dict):
+        raise CatalogError(f"{source}: subagents must be an object")
     return data["rules"], data["subagents"]
 
 
 def parse_subagents(text: str, source: str = RULES_FILENAME) -> dict[str, str] | None:
-    """The subagent type to task type table, or None when the file is the old bare list."""
+    """The subagent type to task type table, or None when the file has none."""
     table = _rules_sections(text, source)[1]
     if table is None:
         return None
-    if not isinstance(table, dict) or OTHER_SUBAGENTS not in table:
-        raise CatalogError(f"{source}: subagents must be an object with a {OTHER_SUBAGENTS!r} entry")
     for name, task_type in table.items():
         if task_type not in TASK_TYPES:
             raise CatalogError(f"{source}: subagents.{name} must be one of {list(TASK_TYPES)}, got {task_type!r}")
-    return dict(table)
+    return {name: task_type for name, task_type in table.items() if name != OTHER_SUBAGENTS}
 
 
 def parse_rules(text: str, warn: Warn, source: str = RULES_FILENAME) -> tuple[Rule, ...]:
@@ -226,7 +229,7 @@ def load_rules(home: Path, warn: Warn) -> tuple[Rule, ...]:
 
 
 def load_subagents(home: Path) -> dict[str, str]:
-    """From <home>/rules.json, or the shipped table when that file is the old bare list."""
+    """From <home>/rules.json, or the shipped table when that file has none."""
     text, source = read_data(home, RULES_FILENAME)
     table = parse_subagents(text, source)
     if table is None:

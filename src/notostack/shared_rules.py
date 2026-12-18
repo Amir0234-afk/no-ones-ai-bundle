@@ -11,7 +11,7 @@ from pathlib import Path
 from string import Template
 
 from notostack.catalog import (
-    OTHER_SUBAGENTS, TASK_TYPES, TIERS, Model, Rule, load_models, load_rules, load_subagents, read_data,
+    TASK_TYPES, TIERS, Model, Rule, load_models, load_rules, load_subagents, read_data,
 )
 from notostack.claude_hooks import claude_dir
 from notostack.manifest import Manifest, OwnedBlock, update_manifest
@@ -76,7 +76,7 @@ def render(home: Path) -> str:
     """
     models = load_models(home)
     rules, subagents = load_rules(home, lambda _: None), load_subagents(home)
-    named = [f"{name}: {task}" for name, task in subagents.items() if name != OTHER_SUBAGENTS]
+    named = [f"{name}: {task}" for name, task in subagents.items()]
     served = {model.tier for model in models}
     text, source = read_data(home, TEMPLATE_FILENAME)
     try:
@@ -85,7 +85,7 @@ def render(home: Path) -> str:
             task_rules="\n".join(
                 f"- {t}: {_sizes([r for r in rules if r.task_type == t], models)}" for t in TASK_TYPES
             ),
-            subagents=f"{'; '.join(named)}; any other: {subagents[OTHER_SUBAGENTS]}",
+            subagents="; ".join([*named, "any other: keeps the model it has"]),
             run_advice=_run_advice(models),
         ).rstrip("\n")
     except (KeyError, ValueError) as exc:

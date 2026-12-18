@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.7 - unreleased, patch
+
+- Fix: the hook no longer overrides a custom agent's own model. It routes only the subagent types named in the `subagents` table of `rules.json` (shipped: `Explore`, `Plan`, `claude-code-guide`, `statusline-setup`). `general-purpose` and every other type keep the model they have or were asked for.
+- The hook no longer uses the prompt's length. A short prompt can ask for a lot of work, and it sent such calls to `haiku`. The log still records the estimated size.
+- Fix: the hook no longer claims or logs a model change for a `fork`, which always runs on its parent's model.
+- `notostack report` counts the calls the hook did not route in rows marked `not routed`.
+- Fix: a `rules.json` object without `subagents` is accepted and uses the shipped table. It was refused, which also switched the hook off without a message.
+
+Upgrade notes: the hook changes fewer calls than before, so subagent spend can go up. If you have your own `<home>/rules.json`, its `"*"` entry has no effect now, and a `general-purpose` entry still routes that type: delete the entry to stop it. If you installed the CLAUDE.md block, run `notostack install` once to refresh it. Hook log records from before and after this version are not comparable.
+
 ## v0.9.6 - 2026-12-18, patch
 
 Merged to `main` as 54db3c2 and tagged `v0.9.6`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50207004856) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50276841114). No GitHub Release.

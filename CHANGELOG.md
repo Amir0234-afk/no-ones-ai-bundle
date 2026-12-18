@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.9.5 - unreleased
+## v0.9.5 - 2026-12-18
+
+Merged to `main` as 1e4ea0c and tagged `v0.9.5`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50204102330) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50204670440). No GitHub Release.
 
 Claude Code updates no longer need a notostack release (DECISIONS ev).
 

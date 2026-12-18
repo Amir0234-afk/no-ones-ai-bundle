@@ -15,6 +15,7 @@ from typing import Any
 from notostack.hook_handler import EVENT, HOME_FLAG, MODULE, matcher
 from notostack.jsonkey import JsonKeyError, parse_object, serialize_like
 from notostack.manifest import HOOK_CREATED, HookEntry, Manifest, update_manifest
+from notostack.textfile import write_user_file
 
 CLAUDE_DIRNAME = ".claude"
 SETTINGS_FILENAME = "settings.json"
@@ -91,7 +92,7 @@ def _read_settings(path: Path) -> tuple[str, dict[str, Any]]:
 
 def _write_if_changed(path: Path, original: str, updated: str, existed: bool) -> None:
     if updated != original or not existed:
-        path.write_bytes(updated.encode("utf-8"))  # in place, like the other writers: mode is kept
+        write_user_file(path, updated)
 
 
 def plan_hook(path: Path, group: dict[str, Any], previous: HookEntry | None) -> tuple[str, str, str]:

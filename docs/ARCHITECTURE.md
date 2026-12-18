@@ -5,7 +5,7 @@
 | Module | Role |
 |---|---|
 | `catalog.py` | Loads and validates `models.json` and `rules.json` (shipped or override), including the `subagents` table (`load_subagents`). Defines tiers, `CLAUDE_TIERS`, task types, `Model`, `Rule`, `CatalogError`. |
-| `fileio.py` | `file_lock` (OS lock on a sidecar file), `atomic_write_text`, `replace_with_retry`, `LockTimeout`. |
+| `fileio.py` | `file_lock` (OS lock on a sidecar file), `atomic_write_text`, `replace_with_retry`, `LockTimeout`. `textfile.write_user_file` uses it for the user's `settings.json` and `CLAUDE.md`, keeping mode, owner, group and symlink. |
 | `ledger.py` | Ledger types (schema 2: `cost_usd`, `last_model`; `LedgerTooNew` for a newer file), `parse_headers`, `apply_record` (pure), `remaining`, `load_ledger` (read-only), `record` (lock, read, update, write), `UnknownModel`. |
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure: no I/O. |
 | `adapters.py` | Provider adapters. An adapter is a callable `(model_id, prompt) -> Completion`. It raises `AdapterError`, which carries the response headers when the provider answered and `None` when nothing answered. `openai_compatible(base_url, api_key_file=None)` serves Ollama and the LiteLLM gateway. It sends a Bearer key read from the file on each call. For `gateway/master.key` the key comes from `gateway.key_for` and the connection is checked after `connect()` and before the first byte (`_CheckedConnection`). It reports the actual model from `x-litellm-model-name`. `load_providers` reads `providers.json` and accepts localhost URLs only, and a key file only as a plain relative path inside the home (no root, drive or `..`, in POSIX or Windows spelling, on every OS). `local_opener` ignores environment proxies and redirects. |

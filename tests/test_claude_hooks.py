@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from notostack.claude_hooks import (
     HooksError,
@@ -85,6 +86,14 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual(uninstall(self.home), [])
                 self.assertEqual(self.settings.read_bytes(), text.encode())
                 self.assertEqual(read_manifest(self.home).hooks, ())
+
+    def test_failed_write_leaves_settings_as_they_were(self):
+        self.settings.write_text(CANONICAL, encoding="utf-8")
+        with mock.patch("notostack.fileio.os.fsync", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.install()
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), CANONICAL)
+        self.assertEqual([p.name for p in self.claude.iterdir()], ["settings.json"])
 
     def test_files_notostack_created_are_removed(self):
         self.install()

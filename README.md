@@ -302,7 +302,7 @@ The gateway is LiteLLM 1.110.1 in its own venv at `<home>/gateway/venv`. The lib
 ]
 ```
 
-- Local models go to Ollama at `127.0.0.1:11434` (`laptop`) or to llama-swap at `127.0.0.1:8080` (`pc`). `upstream` is the model name there; it defaults to `id`.
+- Local models go to Ollama at `127.0.0.1:11434` (`laptop`) or to llama-swap at `127.0.0.1:8080` (`pc`). If yours listens elsewhere on this machine, pass its port at each start: `notostack gateway start --profile pc --local-port 9292`. `upstream` is the model name there; it defaults to `id`.
 - Free-API models use `upstream` as LiteLLM's model name. Their key is the secret named in `secret` (`notostack secret set groq`). A model whose secret is not stored is skipped with a warning. The config holds only an environment-variable reference, never the key.
 - Claude tiers are refused: subscription OAuth never goes through the gateway.
 
@@ -367,7 +367,7 @@ uv run python -m unittest discover -s tests
 
 - The gateway runs on Linux x86_64 and macOS arm64 only. It is not supported on Windows, a deliberate exception to "works on Windows, macOS and Linux": LiteLLM needs `pywin32` there, which installs a `.pth` file, and the install refuses `.pth` files. This will be revisited only if a Windows lock can be built and tested in CI, and then only `pywin32.pth` would be allowed, matched by its exact hash. Linux arm64 and Intel macOS have no lock. `gateway start`, `stop` and `status` are POSIX-only.
 - The gateway was run against a real Ollama on Linux only. macOS and the `pc` profile (llama-swap) are tested with a stub proxy only. CI runs the full suite on Ubuntu, macOS and Windows, and the install round trip on all three.
-- The gateway port is fixed at 4000 and the llama-swap address at `127.0.0.1:8080`.
+- The gateway port is fixed at 4000. `--local-port` is not remembered: without it, `start` uses the profile's default. It is not checked that the program on that port is Ollama or llama-swap.
 - The gateway venv uses Python 3.12, which uv downloads if it is missing. The install needs network access to PyPI. Every wheel is checked against its pinned hash.
 - `config.yaml` is JSON, which YAML readers accept. It is regenerated on every start, so edits to it are lost.
 - LiteLLM loads a `.env` file from its working directory, `<home>/gateway`. notostack never writes one there.

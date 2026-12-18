@@ -124,6 +124,17 @@ class RenderConfigTests(unittest.TestCase):
         pc = render_config(catalog, "pc", set()).config["model_list"][0]["litellm_params"]
         self.assertEqual((pc["model"], pc["api_base"]), ("openai/qwen2.5:0.5b", "http://127.0.0.1:8080/v1"))
 
+    def test_local_port_replaces_the_default_of_either_profile(self):
+        for profile, expected in (("laptop", "http://127.0.0.1:9292"), ("pc", "http://127.0.0.1:9292/v1")):
+            with self.subTest(profile=profile):
+                entry = render_config(self.CATALOG[:1], profile, set(), local_port=9292).config["model_list"][0]
+                self.assertEqual(entry["litellm_params"]["api_base"], expected)
+
+    def test_refuses_a_local_port_that_cannot_work(self):
+        for port in (0, 65536, gateway.PORT):
+            with self.subTest(port=port), self.assertRaisesRegex(GatewayError, "local port"):
+                render_config(self.CATALOG[:1], "pc", set(), local_port=port)
+
     def test_free_models_take_keys_from_secrets_only_when_stored(self):
         keyed = self.with_fields(self.CATALOG[1], upstream="groq/llama-3.1-8b-instant", secret="groq")
         keyless = self.with_fields(self.CATALOG[1], id="free-open", upstream="openrouter/free-model")

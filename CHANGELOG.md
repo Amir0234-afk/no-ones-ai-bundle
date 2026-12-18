@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.9.6 - unreleased
+## v0.9.6 - 2026-12-18, patch
+
+Merged to `main` as 54db3c2 and tagged `v0.9.6`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50207004856) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50276841114). No GitHub Release.
 
 Documents only, plus one corrected installer message. No change to routing, the hook, the ledger or the gateway.
 

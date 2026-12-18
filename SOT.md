@@ -299,8 +299,8 @@ Phase 1 is complete on the roadmap and released as the public beta v0.9.2, with 
 
 ### 13.1 Released and installed
 
-- Released: tag `v0.9.2` (public beta, merge commit bf4c532) and `v0.9.3` (patch, merge commit 0fc927f). Versions 0.2.0 to 0.9.1 are internal milestones and have no tag. No GitHub Release. Not on PyPI.
-- Installed on the owner's machine (updated 2026-12-18): notostack 0.9.5 from tag `v0.9.5`, one `PreToolUse` hook group in `~/.claude/settings.json`, recorded in `~/.notostack/manifest.json`; the hook decision log is live (`hook_log.jsonl`, mode 0600) and `~/.notostack` is 0700. No CLAUDE.md block, no gateway, no stored secrets. Releases v0.9.4 and v0.9.5 followed this handover (section 3).
+- Released: tag `v0.9.2` (public beta, merge commit bf4c532) and `v0.9.3` (patch, merge commit 0fc927f). Versions 0.2.0 to 0.9.1 are internal milestones and have no tag. No GitHub Release. Not on PyPI. Later releases (section 3): `v0.9.4` (826e90c), `v0.9.5` (1e4ea0c) and `v0.9.6` (54db3c2), all 2026-12-18.
+- Installed on the owner's machine (updated 2026-12-18): notostack 0.9.6 from tag `v0.9.6`, one `PreToolUse` hook group in `~/.claude/settings.json`, recorded in `~/.notostack/manifest.json`; the hook decision log is live (`hook_log.jsonl`, mode 0600) and `~/.notostack` is 0700. No CLAUDE.md block, no gateway, no stored secrets. Releases v0.9.4 and v0.9.5 followed this handover (section 3).
 - Undo: `notostack uninstall --yes && uv tool uninstall notostack && rm -rf ~/.notostack`. From a clone: `sh install.sh --uninstall`.
 
 ### 13.2 What is proven

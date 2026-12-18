@@ -381,6 +381,8 @@ uv run python -m unittest discover -s tests
 - Header-reported remaining values are used until their reset time. Without a reset time they expire 60 seconds after they were recorded. `retry-after` blocks the model until it passes.
 - Windows are fixed, not sliding. A per-window request or token limit without `window_seconds` is rejected. A model with no limits and no header data is treated as unlimited.
 - If the clock goes backwards, the window resets instead of using a negative elapsed time.
+- A budget is checked before a call and counted after it. Calls that run at the same time can all pass the check and go over the budget, by up to the number of calls in flight (measured: 20 calls started together on a budget of 5 all ran).
+- If the ledger cannot be written after a call, `run` still prints the answer and warns that the usage was not recorded. The ledger then shows less than was used.
 - A corrupt ledger makes `route` and `ledger show` warn and use an empty ledger without touching the file. `ledger record` copies it to `ledger.json.bad-<timestamp>`, warns, and starts a fresh ledger.
 - Writes are atomic (temp file plus `os.replace`, retried up to 5 times on `PermissionError`, which Windows raises when another process has the file open). Concurrent `ledger record` calls are serialized by an OS lock on `ledger.json.lock` (`flock` on Unix, `msvcrt.locking` on Windows) with a 10 second timeout. Readers take no lock. The lock file is left in place. The lock and concurrency tests pass on Windows, macOS and Linux CI. Deleting a held lock file on Windows is not tested.
 - `ledger record` rejects a model id that is not in the catalog (exit 2) and writes nothing.

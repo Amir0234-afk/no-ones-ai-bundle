@@ -119,7 +119,7 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 - Windowed counters. The window length comes from the catalog.
 - Headers parsed: `x-ratelimit-*` and `retry-after`. Header-reported remaining and reset values replace all earlier header-reported values for that model, with one `observed_at`. `retry-after` only sets `blocked_until`. `retry_after_at` is absolute only when `retry-after` is an HTTP date.
 - `record` rejects an unknown model id (`UnknownModel`, exit 2) before touching disk. No ledger write and no lock file.
-- Writes: `atomic_write_text` under a cross-process lock on `ledger.json.lock`. The lock file stays after use. Do not delete it while a record is running: on POSIX that breaks mutual exclusion.
+- Writes: `atomic_write_text` under a cross-process lock on `ledger.json.lock`. The clock is read under that lock. `run` never drops an answer because of the ledger: if recording fails it warns. Budgets are checked before a call and counted after it, so parallel calls can overshoot (known limit, DECISIONS fe). The lock file stays after use. Do not delete it while a record is running: on POSIX that breaks mutual exclusion.
 - `os.replace` retry: `PermissionError` only, 1 attempt plus 5 retries, 20 ms sleep. Lock poll 20 ms, timeout 10 s, then `LockTimeout`.
 - Corrupt ledger: `ledger record` copies it to `ledger.json.bad-<timestamp>` (with `-N` suffix on collision) and starts fresh. `route` and `ledger show` warn, use an empty in-memory ledger and never modify disk.
 

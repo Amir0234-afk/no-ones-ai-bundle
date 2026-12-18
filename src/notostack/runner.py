@@ -5,13 +5,14 @@ for at most ``max_attempts`` calls.
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from notostack.adapters import Adapter, AdapterError
-from notostack.catalog import load_models, load_rules
-from notostack.ledger import LEDGER_FILENAME, Warn, load_ledger, record, warn_stderr
+from notostack.adapters import Adapter, AdapterError, Completion
+from notostack.catalog import Model, load_models, load_rules
+from notostack.ledger import LEDGER_FILENAME, LedgerTooNew, Warn, load_ledger, record, warn_stderr
 from notostack.router import NoRoute, next_tier, route
 
 DEFAULT_MAX_ATTEMPTS = 3
@@ -46,6 +47,26 @@ class RunResult:
 
 def estimate_tokens(prompt: str) -> int:
     return math.ceil(len(prompt) / CHARS_PER_TOKEN)
+
+
+def _record_usage(
+    path: Path,
+    catalog: Sequence[Model],
+    model_id: str,
+    completion: Completion | None,
+    headers: Mapping[str, Any] | None,
+    clock: Callable[[], float],
+    warn: Warn,
+) -> None:
+    """Count one answered call. The call is already paid for, so a ledger that cannot be written only warns."""
+    tokens = completion.tokens if completion else 0
+    try:
+        record(
+            path, catalog, model_id, 1, tokens, clock, headers, warn,
+            cost_usd=completion.cost_usd if completion else 0.0, actual_model=completion.model if completion else None,
+        )
+    except (OSError, LedgerTooNew) as exc:
+        warn(f"{model_id}: usage was not recorded: 1 request, {tokens} tokens ({exc})")
 
 
 def run_task(
@@ -87,20 +108,14 @@ def run_task(
             if exc.headers is not None or answered is not None:
                 # The provider answered, so the request counts and its rate-limit headers apply. Usage that
                 # came back with the failure (tokens, cost, the model that ran) is counted too.
-                record(
-                    ledger_path, catalog, model.id, 1, answered.tokens if answered else 0, clock(), exc.headers, warn,
-                    cost_usd=answered.cost_usd if answered else 0.0, actual_model=answered.model if answered else None,
-                )
+                _record_usage(ledger_path, catalog, model.id, answered, exc.headers, clock, warn)
             attempts.append(Attempt(decision.tier, model.id, str(exc)))
             warn(f"{model.id} ({decision.tier}) failed: {exc}")
             floor = next_tier(decision.tier)
             if floor is None:
                 break
             continue
-        record(
-            ledger_path, catalog, model.id, 1, completion.tokens, clock(), completion.headers, warn,
-            cost_usd=completion.cost_usd, actual_model=completion.model,
-        )
+        _record_usage(ledger_path, catalog, model.id, completion, completion.headers, clock, warn)
         attempts.append(Attempt(decision.tier, model.id, None))
         return RunResult(
             completion.text, decision.tier, model.id, completion.model, completion.tokens, completion.cost_usd,

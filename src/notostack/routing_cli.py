@@ -111,7 +111,7 @@ def _parse_header_args(raw: list[str]) -> dict[str, str]:
     return headers
 
 
-def _record(args: argparse.Namespace, home: Path, now: float) -> int:
+def _record(args: argparse.Namespace, home: Path, clock: Callable[[], float]) -> int:
     catalog = load_models(home)
     try:
         record(
@@ -120,7 +120,7 @@ def _record(args: argparse.Namespace, home: Path, now: float) -> int:
             args.model,
             args.requests,
             args.tokens,
-            now,
+            clock,
             headers=_parse_header_args(args.header),
         )
     except UnknownModel as exc:
@@ -130,13 +130,13 @@ def _record(args: argparse.Namespace, home: Path, now: float) -> int:
     return 0
 
 
-def run(args: argparse.Namespace, home: Path, now: float) -> int:
+def run(args: argparse.Namespace, home: Path, clock: Callable[[], float]) -> int:
     try:
         if args.command == "route":
-            return _route(args, home, now)
+            return _route(args, home, clock())
         if args.ledger_command == "show":
             return _show(args, home)
-        return _record(args, home, now)
+        return _record(args, home, clock)
     except (CatalogError, RouteError, LedgerTooNew, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE

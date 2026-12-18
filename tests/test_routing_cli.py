@@ -11,6 +11,7 @@ from unittest import mock
 
 from notostack.adapters import AdapterError, Completion
 from notostack.cli import Context, main
+from notostack.fileio import LockTimeout
 
 NOW = 1_700_000_000.0
 MODELS = [
@@ -240,6 +241,20 @@ class RunCommandTests(unittest.TestCase):
             except SystemExit as exc:
                 code = exc.code
         return code, out.getvalue(), err.getvalue()
+
+    def test_unrecorded_usage_warns_on_stderr_only_and_keeps_exit_code(self):
+        adapters = {"ollama": lambda model_id, prompt: Completion(text="done", model=model_id, tokens=5)}
+        for flags in ([], ["--json"]):
+            argv = ["run", "--task-type", "trivial", *flags, "say hi"]
+            with self.subTest(flags=flags):
+                normal = self.run_with(adapters, argv)
+                Path(self.home, "ledger.json").unlink()  # the fixture's budget is small
+                with mock.patch("notostack.ledger.file_lock", side_effect=LockTimeout("timed out")):
+                    code, out, err = self.run_with(adapters, argv)
+                self.assertEqual((code, out), (0, normal[1]))
+                self.assertNotIn("not recorded", normal[2])
+                self.assertIn("warning: ", err)
+                self.assertIn("usage was not recorded: 1 request, 5 tokens", err)
 
     def test_run_prints_text_and_records(self):
         adapters = {"ollama": lambda m, p: Completion(text="hello", model="loc:7b", tokens=9)}

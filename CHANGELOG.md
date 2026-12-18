@@ -7,6 +7,9 @@
 - Fix: the hook no longer claims or logs a model change for a `fork`, which always runs on its parent's model.
 - `notostack report` counts the calls the hook did not route in rows marked `not routed`.
 - Fix: a `rules.json` object without `subagents` is accepted and uses the shipped table. It was refused, which also switched the hook off without a message.
+- Fix: `notostack run` returns an answer even when the ledger cannot be written (locked for 10 seconds, disk full). It warns that the usage was not recorded. Before, the paid answer was lost.
+- Fix: recording reads the clock under the ledger lock. Parallel calls could record out of order, which reset the window and lost earlier counts.
+- README: says that calls running at the same time can go over a budget.
 
 Upgrade notes: the hook changes fewer calls than before, so subagent spend can go up. If you have your own `<home>/rules.json`, its `"*"` entry has no effect now, and a `general-purpose` entry still routes that type: delete the entry to stop it. If you installed the CLAUDE.md block, run `notostack install` once to refresh it. Hook log records from before and after this version are not comparable.
 

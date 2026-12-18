@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 from notostack import claude_hooks, gateway, shared_rules
 from notostack.consent import has_consent, is_accepted_answer, license_lines
 from notostack.gateway import GatewayError
+from notostack.hook_log import LOG_FILENAME, ROTATED_FILENAME
+from notostack.ledger import LEDGER_FILENAME
 from notostack.manifest import LOCK_SUFFIX, Manifest, ManifestError, read_manifest
 from notostack.jsonkey import parse_object, serialize_like
 from notostack.markers import HTML_STYLE, upsert_block
@@ -268,6 +270,17 @@ def _remove_empty_manifest(home: Path) -> None:
         pass
 
 
+def _kept_lines(home: Path) -> list[str]:
+    """Usage data that uninstall leaves in place: the hook decision log and the ledger."""
+    names = (LOG_FILENAME, ROTATED_FILENAME, LEDGER_FILENAME, LEDGER_FILENAME + LOCK_SUFFIX)
+    kept = [home / name for name in names if (home / name).exists()]
+    if not kept:
+        return []
+    return [f"kept {path}" for path in kept] + [
+        f"these hold your usage data; to remove them, delete them yourself (and then {home} if it is empty)"
+    ]
+
+
 def _uninstall_all(ctx: "Context", manifest: Manifest, purge: bool) -> None:
     home = ctx.home()
     if manifest.tools:
@@ -307,5 +320,5 @@ def run_uninstall(args: argparse.Namespace, ctx: "Context") -> int:
     except HANDLED_ERRORS as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE
-    print("uninstalled")
+    print("\n".join(["uninstalled", *_kept_lines(home)]))
     return 0

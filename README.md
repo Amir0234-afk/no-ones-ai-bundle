@@ -82,7 +82,7 @@ notostack uninstall [--purge-secrets]
 
 `install` changes only these, all recorded in `<home>/manifest.json` (which it creates, with a `manifest.json.lock` beside it): one hook group in `~/.claude/settings.json`, one marked `routing` block in `~/.claude/CLAUDE.md`, and with `--accept-license litellm` the gateway under `<home>/gateway` (Linux and macOS; it uses the network and takes about 600 to 700 MB of disk). It never edits shell profiles, `settings.local.json`, project settings or the ledger, and it does not reinstall notostack (use `--secrets` on the install script for the extra). Without a terminal and without `--yes` it changes nothing and exits 1. `--only ITEM` (repeatable: `hook`, `rules`, `gateway`) limits every mode, `--dry-run`, `--yes` and the questions, to those items. A dry run that would install the gateway also prints its license text, and records no consent. `uninstall` removes what the manifest records in reverse order, keeps your ledger and other files in `<home>`, keeps stored secrets unless you pass `--purge-secrets`, and removes `manifest.json` and an empty `<home>`. Exit codes: 0 done, up to date or dry run; 1 refused or failed; 2 unknown tool name or `--only` item. Run `uninstall` before removing the tool: the hook command points into the tool's own Python.
 
-`manifest.json.lock` and `ledger.json.lock` in `<home>` are lock files that stop two notostack processes writing the same file at once. They are empty and safe to leave. `uninstall` removes `manifest.json.lock` with the manifest and keeps `ledger.json.lock` with the ledger.
+A `<home>` that notostack creates is owner-only (mode 0700); an existing one keeps its mode. `manifest.json` and `ledger.json` are written owner-only (0600). `manifest.json.lock` and `ledger.json.lock` in `<home>` are lock files that stop two notostack processes writing the same file at once. They are empty and safe to leave. `uninstall` removes `manifest.json.lock` with the manifest and keeps `ledger.json.lock` with the ledger.
 
 ## Routing and quota ledger
 
@@ -177,20 +177,20 @@ Names are 1 to 64 characters of `a-z`, `0-9`, `.` and `-`. `manifest.json` recor
 
 The hook fails open: if notostack itself fails, the call goes ahead unchanged. It never blocks a call and never changes permission prompts. There is no switch to turn it off; uninstalling removes it. `uninstall` removes only the group notostack added, even after Claude Code has reordered `settings.json`, and deletes a key or file only if notostack created it.
 
-Each decision, changed or not, is appended as one JSON line to `<home>/hook_log.jsonl`: time, session and tool-use ids, subagent type, task type, estimated size, requested model, routed tier and whether it changed. Never the prompt. Past 5 MB the file is renamed to `hook_log.jsonl.1`, replacing the previous one. A failure to write the log never changes the hook's answer. `uninstall` keeps the log, like the ledger.
+Each decision, changed or not, is appended as one JSON line to `<home>/hook_log.jsonl`: time, session and tool-use ids, subagent type, task type, estimated size, requested model, routed tier and whether it changed. Never the prompt. Past 5 MB the file is renamed to `hook_log.jsonl.1`, replacing the previous one. A failure to write the log never changes the hook's answer. The log is created owner-only (mode 0600; Windows has no such mode), and a file with broader permissions is tightened to 0600 on its next write. The hook never creates `<home>`: with no `<home>` there is no log. `uninstall` keeps the log and the ledger, prints their paths and says to delete them yourself if you want them gone.
 
 If the `--home` directory in the hook command no longer exists, the hook still routes, with the shipped rules and catalog and no ledger, and writes no log (it never creates the directory).
 
 ## Measuring: `notostack report`
 
 ```
-notostack report [--days 7] [--json] [--claude-dir ~/.claude]
+notostack report [--days 7] [--baseline haiku|sonnet|opus] [--json] [--claude-dir ~/.claude]
 ```
 
 Reads only, and makes no network call. For the last `--days` days it prints:
 
 - Claude Code usage from its transcripts in `~/.claude/projects`, per model, split into main session and subagents: input, output, cache writes (5 minute and 1 hour), cache reads, and a cost at list prices. A response Claude Code wrote on several lines is counted once.
-- The hook's decisions from `hook_log.jsonl`, per requested and routed model. A changed decision is matched to its subagent's transcript, and the same tokens are priced on the requested model. That difference is an estimate: the requested model might have used a different number of tokens. A subagent call that named no model has no counterfactual, because the model Claude Code would have picked is not known.
+- The hook's decisions from `hook_log.jsonl`, per requested and routed model. A changed decision is matched to its subagent's transcript, and the same tokens are priced on the requested model. That difference is an estimate: the requested model might have used a different number of tokens. A subagent call that named no model has no observed counterfactual, because the model Claude Code would have picked is not recorded. Without `--baseline` the report shows those decisions' counts and observed costs, and says plainly that no saving can be stated for them. With `--baseline <tier>` it prices them on that tier, and every such figure is labelled `assumed baseline: <tier> (not observed)`. There is no default baseline: which tier Claude Code would have used is your assumption, not a measurement.
 - notostack's own ledger, per tier.
 
 Costs use `data/prices.json` (Anthropic's list prices, with the date they were copied). They are estimates, not your bill; subscription use is not billed per token. A model missing from the price list shows its tokens with the cost `unknown`.

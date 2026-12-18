@@ -2,6 +2,8 @@
 
 Costs are list-price estimates in USD. The counterfactual prices a routed subagent's own token counts on the
 model it was asked for. The model might have used a different number of tokens, so that is an estimate.
+A decision with no requested model has no observed counterfactual: it is priced only on an explicit
+``--baseline`` tier, and every such figure says so. There is no default baseline.
 """
 
 from collections.abc import Iterable, Mapping
@@ -20,6 +22,12 @@ DEFAULT_DAYS = 7
 DAY_SECONDS = 86_400
 UNKNOWN_TIER = "unknown"
 NO_REQUEST = "none"
+REQUESTED_BASIS = "requested"
+NO_SAVING_NOTE = (
+    "Decisions with no requested model: no saving can be stated, because the model Claude Code would have used "
+    "is not recorded. Their counts and observed costs are shown. Pass --baseline <tier> to price them on an "
+    "assumed tier."
+)
 COUNT_FIELDS = tuple(field.name for field in fields(TokenCounts))
 NOTES = (
     "Costs are list-price estimates in USD from data/prices.json, not a bill.",
@@ -70,6 +78,7 @@ class DecisionRow:
     actual_cost_usd: float | None
     counterfactual_cost_usd: float | None
     difference_usd: float | None
+    counterfactual_basis: str | None  # "requested", "assumed baseline: <tier> (not observed)", or None
 
 
 @dataclass(frozen=True)
@@ -85,6 +94,7 @@ class Report:
     days: int
     since: str
     until: str
+    baseline: str | None
     transcripts: TranscriptStats
     usage: tuple[UsageRow, ...]
     hook_log: HookLogStats
@@ -138,12 +148,20 @@ def _responses_by_tool(responses: tuple[Response, ...]) -> dict[str, tuple[Respo
     return {tool_use_id: tuple(group) for tool_use_id, group in groups.items()}
 
 
+def assumed_label(baseline: str) -> str:
+    return f"assumed baseline: {baseline} (not observed)"
+
+
 def _pair_label(requested: str | None, routed: str) -> str:
     return f"{requested or NO_REQUEST} -> {routed}"
 
 
 def _decision_row(
-    table: PriceTable, pair: str, decisions: list[dict[str, Any]], by_tool: Mapping[str, tuple[Response, ...]]
+    table: PriceTable,
+    pair: str,
+    decisions: list[dict[str, Any]],
+    by_tool: Mapping[str, tuple[Response, ...]],
+    baseline: str | None,
 ) -> DecisionRow:
     first = decisions[0]
     requested, routed = first.get("requested_model"), first.get("routed_tier", UNKNOWN_TIER)
@@ -151,27 +169,30 @@ def _decision_row(
     matched = [response for item in changed for response in by_tool.get(item.get("tool_use_id"), ())]
     matched_items = sum(1 for item in changed if by_tool.get(item.get("tool_use_id")))
     actual = _cost(table, ((response.model, response.counts) for response in matched)) if matched else None
+    basis = REQUESTED_BASIS if requested is not None else (assumed_label(baseline) if baseline else None)
+    priced_as = requested if requested is not None else baseline
     counterfactual = None
-    if matched and requested is not None:
-        counterfactual = _cost(table, ((requested, response.counts) for response in matched))
+    if matched and priced_as is not None:
+        counterfactual = _cost(table, ((priced_as, response.counts) for response in matched))
     difference = None if actual is None or counterfactual is None else counterfactual - actual
     return DecisionRow(
         pair=pair, requested=requested, routed=routed, changed=len(changed),
         unchanged=len(decisions) - len(changed), matched=matched_items,
         tokens=sum(response.counts.prompt_tokens + response.counts.output for response in matched),
         actual_cost_usd=actual, counterfactual_cost_usd=counterfactual, difference_usd=difference,
+        counterfactual_basis=basis,
     )
 
 
 def _decision_rows(
-    table: PriceTable, decisions: list[dict[str, Any]], responses: tuple[Response, ...]
+    table: PriceTable, decisions: list[dict[str, Any]], responses: tuple[Response, ...], baseline: str | None
 ) -> tuple[DecisionRow, ...]:
     by_tool = _responses_by_tool(responses)
     groups: dict[str, list[dict[str, Any]]] = {}
     for item in decisions:
         pair = _pair_label(item.get("requested_model"), item.get("routed_tier", UNKNOWN_TIER))
         groups.setdefault(pair, []).append(item)
-    return tuple(_decision_row(table, pair, groups[pair], by_tool) for pair in sorted(groups))
+    return tuple(_decision_row(table, pair, groups[pair], by_tool, baseline) for pair in sorted(groups))
 
 
 def _ledger_rows(home: Path, since: float) -> tuple[tuple[LedgerRow, ...], tuple[str, ...]]:
@@ -201,26 +222,32 @@ def _hook_decisions(home: Path, since: float, until: float) -> tuple[list[dict[s
     return in_window, HookLogStats(records=len(in_window), skipped_lines=skipped)
 
 
-def build_report(home: Path, claude_dir: Path, now: float, days: int) -> Report:
-    """The report for the last ``days`` days up to ``now`` (epoch seconds). Reads only."""
+def build_report(home: Path, claude_dir: Path, now: float, days: int, baseline: str | None = None) -> Report:
+    """The report for the last ``days`` days up to ``now`` (epoch seconds). Reads only.
+
+    ``baseline`` is the tier that decisions with no requested model are priced on; None prices none of them.
+    """
     since, until = now - days * DAY_SECONDS, now
     table = load_prices()
     scan = scan_transcripts(claude_dir)
     responses = tuple(item for item in scan.responses if _in_window(item.timestamp, since, until))
     decisions, hook_stats = _hook_decisions(home, since, until)
     ledger_rows, ledger_warnings = _ledger_rows(home, since)
+    decision_rows = _decision_rows(table, decisions, responses, baseline)
+    unpriced = any(row.requested is None for row in decision_rows) and baseline is None
     return Report(
         days=days,
         since=iso_utc(since),
         until=iso_utc(until),
+        baseline=baseline,
         transcripts=TranscriptStats(
             files=scan.files, responses=len(responses), duplicates=scan.duplicates,
             skipped_lines=scan.skipped_lines, meta_errors=scan.meta_errors,
         ),
         usage=_usage_rows(table, responses),
         hook_log=hook_stats,
-        decisions=_decision_rows(table, decisions, responses),
+        decisions=decision_rows,
         ledger=ledger_rows,
         ledger_warnings=ledger_warnings,
-        notes=NOTES,
+        notes=NOTES + ((NO_SAVING_NOTE,) if unpriced else ()),
     )

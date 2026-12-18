@@ -409,6 +409,24 @@ class DryRunTests(Sandbox):
                      f"manifest: {self.home / 'manifest.json'}"):
             self.assertIn(text, out)
 
+    def test_uninstall_says_it_keeps_the_hook_log_and_ledger_and_how_to_remove_them(self):
+        self.install()
+        kept = (self.home / "hook_log.jsonl", self.home / "ledger.json")
+        for path in kept:
+            path.write_text("{}\n", encoding="utf-8")
+        code, out, _ = self.run_cli("uninstall", "--yes")
+        self.assertEqual(code, 0)
+        for path in kept:
+            self.assertTrue(path.exists())
+            self.assertIn(f"kept {path}", out)
+        self.assertIn("delete them yourself", out)
+
+    def test_uninstall_mentions_no_kept_files_when_there_are_none(self):
+        self.install()
+        code, out, _ = self.run_cli("uninstall", "--yes")
+        self.assertEqual(code, 0)
+        self.assertNotIn("kept", out)
+
     def test_uninstall_dry_run_writes_nothing(self):
         self.install()
         before = self.snapshot()

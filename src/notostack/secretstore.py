@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from notostack.fileio import make_private_dir
 from notostack.manifest import Manifest, SecretEntry, read_manifest, update_manifest
 
 SERVICE = "notostack"
@@ -92,7 +93,7 @@ def open_file_backend(home: Path, passphrase: Passphrase) -> Backend:
         raise SecretsError(f"the encrypted-file fallback needs keyrings.cryptfile; {EXTRA_HINT}") from exc
     path = home / SECRETS_FILENAME
     is_new = not path.exists()
-    home.mkdir(parents=True, exist_ok=True)
+    make_private_dir(home)
     backend = CryptFileKeyring()
     backend.file_path = str(path)
     try:

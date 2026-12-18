@@ -12,6 +12,7 @@ from typing import Any
 LOG_FILENAME = "hook_log.jsonl"
 ROTATED_FILENAME = LOG_FILENAME + ".1"
 MAX_LOG_BYTES = 5 * 1024 * 1024
+LOG_FILE_MODE = 0o600
 # ponytail: ceiling is one rotated file, so history is capped near 10 MB. Longer history needs a real log store.
 
 
@@ -28,7 +29,11 @@ def append_record(home: Path, record: Mapping[str, Any]) -> None:
     if _too_big(path):
         os.replace(path, home / ROTATED_FILENAME)
     line = json.dumps(dict(record), ensure_ascii=False) + "\n"
-    with path.open("a", encoding="utf-8") as handle:
+    # Never creates the home: open fails when it is missing. A new file is 0600; a broader one is tightened.
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, LOG_FILE_MODE)
+    with os.fdopen(fd, "a", encoding="utf-8") as handle:
+        if os.name != "nt" and os.fstat(fd).st_mode & ~LOG_FILE_MODE & 0o777:
+            os.fchmod(fd, LOG_FILE_MODE)
         handle.write(line)
 
 

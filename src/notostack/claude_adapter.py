@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from notostack.adapters import REQUEST_TIMEOUT_SECONDS, Adapter, AdapterError, Completion
+from notostack.fileio import make_private_dir
 from notostack.ledger import Warn, warn_stderr
 
 CLAUDE_COMMAND = ("claude",)
@@ -108,7 +109,8 @@ def _exit_failure(returncode: int, stderr: str) -> str | None:
 def _workdir(home: Path) -> Path:
     path = home / WORKDIR_NAME
     try:
-        path.mkdir(parents=True, exist_ok=True)
+        make_private_dir(home)
+        path.mkdir(exist_ok=True)
     except OSError as exc:
         raise AdapterError(f"cannot create the claude working directory {path}: {type(exc).__name__}") from None
     return path

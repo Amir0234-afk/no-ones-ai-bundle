@@ -133,6 +133,33 @@ class DecisionTests(ReportFixture):
         self.assertIsNone(row.difference_usd)
         self.assertAlmostEqual(row.actual_cost_usd, 0.0002)
 
+    def test_without_a_baseline_no_saving_is_stated_for_unrequested_decisions(self):
+        self.subagent("agent-a", "toolu_A", [assistant("claude-haiku-5-5", USAGE_HAIKU, "h1")])
+        self.decision(requested_model=None, routed_tier="haiku", changed=True, tool_use_id="toolu_A")
+        report = self.report()
+        (row,) = report.decisions
+        self.assertIsNone(row.counterfactual_basis)
+        self.assertTrue(any("no saving can be stated" in note for note in report.notes))
+
+    def test_a_baseline_prices_unrequested_decisions_and_labels_them_as_assumed(self):
+        self.subagent("agent-a", "toolu_A", [assistant("claude-haiku-5-5", USAGE_HAIKU, "h1")])
+        self.decision(requested_model=None, routed_tier="haiku", changed=True, tool_use_id="toolu_A")
+        report = build_report(self.home, self.claude, NOW, 7, baseline="sonnet")
+        (row,) = report.decisions
+        # "sonnet" is claude-sonnet-5-5 (input 2, output 10 per million): 1000 * 2 + 200 * 10
+        self.assertAlmostEqual(row.counterfactual_cost_usd, 0.004)
+        self.assertAlmostEqual(row.difference_usd, 0.0038)
+        self.assertEqual(row.counterfactual_basis, "assumed baseline: sonnet (not observed)")
+        self.assertEqual(report.baseline, "sonnet")
+        self.assertFalse(any("no saving can be stated" in note for note in report.notes))
+
+    def test_a_baseline_never_replaces_a_requested_model(self):
+        self.subagent("agent-a", "toolu_A", [assistant("claude-haiku-5-5", USAGE_HAIKU, "h1")])
+        self.decision(requested_model="opus", routed_tier="haiku", changed=True, tool_use_id="toolu_A")
+        (row,) = build_report(self.home, self.claude, NOW, 7, baseline="sonnet").decisions
+        self.assertAlmostEqual(row.counterfactual_cost_usd, 0.008)
+        self.assertEqual(row.counterfactual_basis, "requested")
+
     def test_changed_decision_with_no_transcript_is_unmatched(self):
         self.decision(requested_model="opus", routed_tier="haiku", changed=True, tool_use_id="toolu_gone")
         (row,) = self.report().decisions
@@ -222,10 +249,33 @@ class ReportCliTests(ReportFixture):
         code, out, _ = self.run_cli("--json", "--claude-dir", str(self.claude))
         document = json.loads(out)
         self.assertEqual(code, 0)
-        self.assertEqual(sorted(document), sorted(["days", "since", "until", "transcripts", "usage", "decisions",
-                                                    "hook_log", "ledger", "ledger_warnings", "notes"]))
+        self.assertEqual(sorted(document), sorted(["days", "since", "until", "baseline", "transcripts", "usage",
+                                                    "decisions", "hook_log", "ledger", "ledger_warnings", "notes"]))
         self.assertIsNone(document["usage"][0]["cost_usd"])
         self.assertEqual(document["days"], 7)
+
+    def test_baseline_flag_labels_every_assumed_figure_in_text(self):
+        self.subagent("agent-a", "toolu_A", [assistant("claude-haiku-5-5", USAGE_HAIKU, "h1")])
+        self.decision(requested_model=None, routed_tier="haiku", changed=True, tool_use_id="toolu_A")
+        code, out, _ = self.run_cli("--baseline", "sonnet")
+        self.assertEqual(code, 0)
+        self.assertIn("assumed baseline: sonnet (not observed)", out)
+        self.assertIn("0.0038", out)
+        self.assertNotIn("no saving can be stated", out)
+
+    def test_without_baseline_text_states_no_saving_and_shows_observed_cost(self):
+        self.subagent("agent-a", "toolu_A", [assistant("claude-haiku-5-5", USAGE_HAIKU, "h1")])
+        self.decision(requested_model=None, routed_tier="haiku", changed=True, tool_use_id="toolu_A")
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("no saving can be stated", out)
+        self.assertIn("0.0002", out)  # the observed cost
+        self.assertNotIn("assumed baseline", out)
+
+    def test_baseline_must_be_a_claude_tier(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.run_cli("--baseline", "gpt")
+        self.assertEqual(raised.exception.code, 2)
 
     def test_zero_or_non_numeric_days_is_a_usage_error(self):
         for value in ("0", "soon"):

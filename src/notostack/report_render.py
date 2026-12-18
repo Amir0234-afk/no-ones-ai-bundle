@@ -4,12 +4,13 @@ import json
 from dataclasses import asdict
 from typing import Any
 
-from notostack.report import Report
+from notostack.report import DecisionRow, Report
 
 JSON_INDENT = 2
 JSON_COST_DECIMALS = 6
 TEXT_COST_DECIMALS = 4
 UNKNOWN_TEXT = "unknown"
+NOT_STATED_TEXT = "not stated"
 COLUMN_GAP = "  "
 
 
@@ -68,12 +69,18 @@ def _decision_section(report: Report) -> list[str]:
         return lines + [COLUMN_GAP + "no subagent decisions in the window"]
     rows = [
         [row.pair, str(row.changed), str(row.unchanged), str(row.matched), f"{row.tokens:,}",
-         _money(row.actual_cost_usd), _money(row.counterfactual_cost_usd), _money(row.difference_usd)]
+         _money(row.actual_cost_usd), *_counterfactual_cells(row)]
         for row in report.decisions
     ]
     headers = ["requested -> routed", "changed", "unchanged", "matched", "tokens", "actual USD",
-               "counterfactual USD", "difference USD (estimate)"]
+               "counterfactual USD", "difference USD (estimate)", "counterfactual basis"]
     return lines + _table(headers, rows)
+
+
+def _counterfactual_cells(row: DecisionRow) -> list[str]:
+    if row.counterfactual_basis is None:
+        return [NOT_STATED_TEXT, NOT_STATED_TEXT, "no requested model, no baseline"]
+    return [_money(row.counterfactual_cost_usd), _money(row.difference_usd), row.counterfactual_basis]
 
 
 def _ledger_section(report: Report) -> list[str]:

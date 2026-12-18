@@ -88,6 +88,7 @@ Subagent hook (`PreToolUse` on `Agent`):
 | `ledger.json.lock` | Lock file, left in place after use. |
 | `ledger.json.bad-<timestamp>` | Copy of a corrupt ledger. |
 | `hook_log.jsonl`, `hook_log.jsonl.1` | The hook's decision log and its one rotated copy. Mode 0600. Kept by `uninstall`. |
+| `hook_log.jsonl.lock` | Lock file, made when the log is first rotated. Left in place. |
 | `providers.json` | Optional. Replaces the shipped provider list whole. Localhost URLs only. |
 | `manifest.json` | Manifest. Written by `secret set`, `secret delete`, `install` and `uninstall` (hook, block and gateway entries). Deleted by `uninstall` when it records nothing. |
 | `manifest.json.lock` | Manifest lock file, left in place. |

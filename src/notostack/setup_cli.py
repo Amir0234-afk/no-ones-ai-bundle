@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from notostack import claude_hooks, gateway, shared_rules
 from notostack.consent import has_consent, is_accepted_answer, license_lines
 from notostack.gateway import GatewayError
-from notostack.hook_log import LOG_FILENAME, ROTATED_FILENAME
+from notostack.hook_log import LOCK_FILENAME, LOG_FILENAME, ROTATED_FILENAME
 from notostack.ledger import LEDGER_FILENAME
 from notostack.manifest import LOCK_SUFFIX, Manifest, ManifestError, read_manifest
 from notostack.jsonkey import parse_object, serialize_like
@@ -272,7 +272,7 @@ def _remove_empty_manifest(home: Path) -> None:
 
 def _kept_lines(home: Path) -> list[str]:
     """Usage data that uninstall leaves in place: the hook decision log and the ledger."""
-    names = (LOG_FILENAME, ROTATED_FILENAME, LEDGER_FILENAME, LEDGER_FILENAME + LOCK_SUFFIX)
+    names = (LOG_FILENAME, ROTATED_FILENAME, LOCK_FILENAME, LEDGER_FILENAME, LEDGER_FILENAME + LOCK_SUFFIX)
     kept = [home / name for name in names if (home / name).exists()]
     if not kept:
         return []

@@ -290,6 +290,8 @@ Release procedure notes (learned 2026-12-03):
 
 ## 12. Next work
 
+From 2026-12-18 the project is in its measurement phase (section 14): the owner runs v0.9.5 on real work and records a weekly report. A readable record of the decisions, what was built and what was not is in `docs/PROJECT_RECORD.md`.
+
 Phase 1 is complete on the roadmap and released as the public beta v0.9.2, with the patch v0.9.3. The v1.0.0 tag is the owner's decision (criteria in section 13). Items 6 (RTK) and 7 (code-review-graph) were dropped after measurement (DECISIONS bw, cb). O13 is closed (DECISIONS cm). The backlog in priority order is in section 13.4.
 
 ## 13. Chapter close handover (2026-12-16, v0.9.3)
@@ -297,7 +299,7 @@ Phase 1 is complete on the roadmap and released as the public beta v0.9.2, with 
 ### 13.1 Released and installed
 
 - Released: tag `v0.9.2` (public beta, merge commit bf4c532) and `v0.9.3` (patch, merge commit 0fc927f). Versions 0.2.0 to 0.9.1 are internal milestones and have no tag. No GitHub Release. Not on PyPI.
-- Installed on the owner's machine: the `notostack` tool and one `PreToolUse` hook group in `~/.claude/settings.json`, recorded in `~/.notostack/manifest.json`. No CLAUDE.md block, no gateway, no stored secrets.
+- Installed on the owner's machine (updated 2026-12-18): notostack 0.9.5 from tag `v0.9.5`, one `PreToolUse` hook group in `~/.claude/settings.json`, recorded in `~/.notostack/manifest.json`; the hook decision log is live (`hook_log.jsonl`, mode 0600) and `~/.notostack` is 0700. No CLAUDE.md block, no gateway, no stored secrets. Releases v0.9.4 and v0.9.5 followed this handover (section 3).
 - Undo: `notostack uninstall --yes && uv tool uninstall notostack && rm -rf ~/.notostack`. From a clone: `sh install.sh --uninstall`.
 
 ### 13.2 What is proven
@@ -307,7 +309,8 @@ Phase 1 is complete on the roadmap and released as the public beta v0.9.2, with 
 | Proven by hand (one Linux x86_64 machine, Claude Code 2.1.339, 2026-12-09 and 2026-12-15) | install script and tool install; `install` and `uninstall` against a real `~/.claude` (byte-identical round trip); `route` and ledger; the subagent hook in a live call (lowers `sonnet` to `haiku`); one Claude tier call through `run`; the gateway with LiteLLM 1.110.1 and a local Ollama model (`laptop`); refusal of another program on port 4000 (three attack replays, zero bytes received); secrets in Linux Secret Service and in the encrypted file; escalation from a failed local model to a free-tier slot; failure paths (corrupt and newer ledger, missing key file, busy port, bad hook home); README install and undo commands from a fresh clone in a throwaway home |
 | CI only | test suite on Linux, Windows and macOS (Python 3.10, 3.12, 3.14); install scripts on Linux, macOS, Windows PowerShell 5.1 and pwsh; gateway lifecycle and port checks on macOS with a stand-in proxy |
 | Stub only | escalation into the Claude tiers; a model mismatch and a real `is_error` result; cloud free-tier providers (no real key ever used); native keychain backends other than Linux Secret Service |
-| Unverified | Claude Code on Windows and macOS; real LiteLLM on macOS; the `pc` profile (llama-swap); macOS Keychain and Windows Credential Manager; the chat pack inside claude.ai; auto mode with the hook; no token saving has been measured |
+| Unverified | Claude Code on Windows and macOS; real LiteLLM on macOS; the `pc` profile (llama-swap); macOS Keychain and Windows Credential Manager; the chat pack inside claude.ai; no token saving has been measured |
+| Seen live, 2026-12-18 (Claude Code 2.1.352, v0.9.5) | the hook lowers a `sonnet` subagent to `haiku` and logs each decision; in auto mode a changed call is refused once ("a hook changed this call's input") and runs when sent again with the changed input |
 
 ### 13.3 Known limits
 
@@ -333,7 +336,7 @@ Owner decisions of 2026-12-18 (DECISIONS ev): v1.0.0 only after real tests with 
 7. PyPI publication (check that https://pypi.org/pypi/notostack/json returns 404 first).
 8. A GitHub Release (none exists; tags only).
 9. Phase 1.x: Codex CLI integration, CLI-Anything skill, output-prose layer, sub-agents with own context, symlinked shared rules, more gateways and local servers, ccusage integration.
-10. `install.sh` and `install.ps1` still print that uv fetches `uv_build` from PyPI during the install. With the pinned uv 0.11.23 that is not true (its built-in backend is used, nothing is fetched); with another uv, `uv_build==0.11.23` is fetched from PyPI, pinned by version, not hash. Fix the message in the next patch that has other changes; not worth a release alone.
+10. Done on `phase1` for v0.9.6: `install.sh` and `install.ps1` printed that uv fetches `uv_build` from PyPI during the install. With the pinned uv 0.11.23 that is not true (its built-in backend is used, nothing is fetched); with another uv, `uv_build==0.11.23` is fetched from PyPI, pinned by version, not hash. Fix the message in the next patch that has other changes; not worth a release alone.
 
 ### 13.5 Criteria for v1.0.0
 
@@ -354,3 +357,23 @@ All of these, each checkable:
 - `notostack ledger show`: what the ledger recorded
 - `notostack gateway status`: `not running` (exit 1) is the normal state when no gateway is installed or started
 - `notostack uninstall --dry-run`: what notostack currently owns in `~/.claude`
+
+## 14. Measurement phase (from 2026-12-18)
+
+Goal: data for v1.0.0 criterion 2 (section 13.5). Nothing in the code changes during this phase unless a run finds a bug.
+
+Weekly routine (same day each week, about five minutes):
+
+1. `notostack doctor`: every line OK. A `WARN claude` after a Claude Code update means a flag notostack uses is gone; record it and stop measuring until fixed.
+2. `notostack report --days 7`: read the hook decisions (how many, how many changed, how many named no model) and the usage per model.
+3. Keep the raw numbers: `notostack report --days 7 --json > report-YYYY-MM-DD.json`, stored outside the repository.
+4. Optional, labelled as an assumption: `notostack report --days 7 --baseline sonnet` (or the tier you believe Claude Code would have used). Never record a baseline figure as a measured saving (DECISIONS ex).
+5. Add one row below.
+
+| Week ending | Claude Code version | Hook decisions (changed / unchanged / no model named) | Subagent USD (observed) | Main session USD (observed) | Notes |
+|---|---|---|---|---|---|
+| 2026-12-18 | 2.1.352 | 3 records on the first day: 1 changed (`sonnet` to `haiku`), 2 unchanged, 0 with no model named | 0.97 (7 days, mostly before the hook log) | 31.35 (7 days) | Starting point; the log starts 2026-12-18. One unchanged record is the auto-mode re-send of the changed call. |
+
+Counting caveat: in auto mode a call the hook changes is logged twice, once as changed and once as unchanged when Claude Code sends it again. Subtract one unchanged record per changed record when the session ran in auto mode.
+
+What would count as a result: a stable number of hook decisions per week, the share that were changed, and their observed costs next to the requested-model counterfactual. A before-and-after comparison on the same set of tasks (13.5 condition 2a) remains the only way to state a saving for calls that named no model.

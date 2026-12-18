@@ -67,7 +67,8 @@ function Show-InstallPlan {
     Write-Host "  2. uv tool install --force `"$(Get-InstallSpec)`""
     Write-Host '  3. run notostack doctor'
     Write-Host 'This does not edit ~/.claude. Afterwards run: notostack install --dry-run'
-    Write-Host "Network: uv fetches the build backend uv_build==$UvVersion from PyPI during step 2."
+    Write-Host "Network: with uv $UvVersion, step 2 uses uv's built-in build backend and downloads nothing for the build."
+    Write-Host "         With another uv version, step 2 fetches uv_build==$UvVersion from PyPI (pinned by version, not hash)."
 }
 
 function Show-UninstallPlan {

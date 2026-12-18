@@ -303,6 +303,17 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(GatewayError, "returned nothing"):
             start(self.home, self.CATALOG, "laptop", lambda name: None, port=self.port)
 
+    def test_a_second_start_at_once_leaves_the_first_ones_files(self):
+        """The second start looked before the first had written its state, then loses the port to it."""
+        self.start()
+        base = gateway_dir(self.home)
+        before = [(base / name).read_text() for name in ("proxy.pid", "master.key")]
+        not_yet = gateway.Status(running=False, healthy=False, pid=None, port=None)
+        with mock.patch.object(gateway, "status", return_value=not_yet):
+            with self.assertRaisesRegex(GatewayError, "in use"):
+                self.start()
+        self.assertEqual([(base / name).read_text() for name in ("proxy.pid", "master.key")], before)
+
     def test_never_signals_a_pid_that_is_not_ours(self):
         stranger = subprocess.Popen(["sleep", "30"], start_new_session=True)
         try:

@@ -471,10 +471,10 @@ def start(
         raise GatewayError("the gateway is not installed")
     if status(home, healthy).running:
         raise GatewayError("the gateway is already running")
-    _clear_run_files(home)
     base = gateway_dir(home)
     base.chmod(PRIVATE_DIR_MODE)
     with _claim_port(port) as listener:
+        _clear_run_files(home)  # only with the port in hand: a start that lost it must not touch the winner's files
         manifest = read_manifest(home)
         rendered = render_config(catalog, profile, {entry.name for entry in manifest.secrets}, local_port)
         values = {}

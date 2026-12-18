@@ -333,6 +333,7 @@ Owner decisions of 2026-12-18 (DECISIONS ev): v1.0.0 only after real tests with 
 7. PyPI publication (check that https://pypi.org/pypi/notostack/json returns 404 first).
 8. A GitHub Release (none exists; tags only).
 9. Phase 1.x: Codex CLI integration, CLI-Anything skill, output-prose layer, sub-agents with own context, symlinked shared rules, more gateways and local servers, ccusage integration.
+10. `install.sh` and `install.ps1` still print that uv fetches `uv_build` from PyPI during the install. With the pinned uv 0.11.23 that is not true (its built-in backend is used, nothing is fetched); with another uv, `uv_build==0.11.23` is fetched from PyPI, pinned by version, not hash. Fix the message in the next patch that has other changes; not worth a release alone.
 
 ### 13.5 Criteria for v1.0.0
 

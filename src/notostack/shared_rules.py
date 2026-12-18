@@ -17,7 +17,7 @@ from notostack.claude_hooks import claude_dir
 from notostack.manifest import Manifest, OwnedBlock, update_manifest
 from notostack.markers import HTML_STYLE, remove_block, upsert_block
 from notostack.router import served_tier
-from notostack.textfile import apply_to_file
+from notostack.textfile import apply_to_file, write_user_file
 
 TEMPLATE_FILENAME = "shared_rules.md"
 NO_MODEL = "no model"  # shown for a rule no tier at or above its minimum can serve; names no tier
@@ -98,13 +98,22 @@ def _install_block(path: Path, block_id: str, body: str, previous: OwnedBlock | 
     return OwnedBlock(path=str(path), block_id=block_id, created_file=created)
 
 
+def plan_removal(block: OwnedBlock) -> tuple[str, str | None]:
+    """The file's text before and after uninstall (None: the file goes)."""
+    original = Path(block.path).read_bytes().decode("utf-8")
+    updated = remove_block(original, block.block_id, HTML_STYLE)
+    return original, None if block.created_file and not updated else updated
+
+
 def _uninstall_block(block: OwnedBlock) -> None:
     path = Path(block.path)
     if not path.exists():
         return
-    apply_to_file(path, lambda text: remove_block(text, block.block_id, HTML_STYLE))
-    if block.created_file and not path.read_bytes():
+    original, updated = plan_removal(block)
+    if updated is None:
         path.unlink()
+    elif updated != original:
+        write_user_file(path, updated)
 
 
 def install(home: Path, roots: Mapping[str, Path] | None = None) -> None:

@@ -115,16 +115,22 @@ def _install_hook(path: Path, group: dict[str, Any], previous: HookEntry | None)
     return HookEntry(path=str(path), event=EVENT, group=group, created=created)
 
 
+def plan_removal(entry: HookEntry) -> tuple[str, str | None, bool]:
+    """The settings text before and after uninstall (None: the file goes), and whether the group was found."""
+    original, data = _read_settings(Path(entry.path))
+    data, found = remove_group(data, entry)
+    return original, None if entry.created == "file" and not data else serialize_like(data, original), found
+
+
 def _uninstall_hook(entry: HookEntry) -> bool:
     path = Path(entry.path)
     if not path.exists():
         return False
-    original, data = _read_settings(path)
-    data, found = remove_group(data, entry)
-    if entry.created == "file" and not data:
+    original, updated, found = plan_removal(entry)
+    if updated is None:
         path.unlink()
     else:
-        _write_if_changed(path, original, serialize_like(data, original), existed=True)
+        _write_if_changed(path, original, updated, existed=True)
     return found
 
 

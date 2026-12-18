@@ -13,6 +13,8 @@
 - New: `notostack gateway start --local-port PORT`, for an Ollama or llama-swap that does not listen on its default port (8080 is often taken).
 - Fix: of two `gateway start` at the same time, the one that loses the port no longer deletes the other's key and state files. `gateway stop` could then not find the running proxy.
 - Fix: two hooks that rotate a full `hook_log.jsonl` at the same time no longer lose the log that was just rotated, and a record is kept when the log cannot be rotated.
+- `notostack uninstall --dry-run` shows each file's change as a diff, like `install --dry-run`, and names the files it would delete.
+- Fix: `notostack report` no longer shows an unknown cost for Claude Code's own `<synthetic>` messages, which have no tokens.
 - README: says that calls running at the same time can go over a budget.
 
 Upgrade notes: the hook changes fewer calls than before, so subagent spend can go up. If you have your own `<home>/rules.json`, its `"*"` entry has no effect now, and a `general-purpose` entry still routes that type: delete the entry to stop it. If you installed the CLAUDE.md block, run `notostack install` once to refresh it. Hook log records from before and after this version are not comparable.

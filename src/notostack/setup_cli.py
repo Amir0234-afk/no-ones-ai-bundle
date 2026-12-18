@@ -69,7 +69,7 @@ def add_parsers(subcommands: "argparse._SubParsersAction[argparse.ArgumentParser
         help="plan only this item (repeatable; one of: hook, rules, gateway; default: all of them)",
     )
     uninstall = subcommands.add_parser("uninstall", help="remove everything the manifest records, in reverse order")
-    uninstall.add_argument("--dry-run", action="store_true", help="list what would be removed and write nothing")
+    uninstall.add_argument("--dry-run", action="store_true", help="show what would be removed, with diffs, and write nothing")
     uninstall.add_argument("--yes", action="store_true", help="remove without asking")
     uninstall.add_argument("--purge-secrets", action="store_true", help="also delete the stored secrets (kept by default)")
 
@@ -258,6 +258,17 @@ def _uninstall_lines(manifest: Manifest, purge: bool) -> list[str]:
     return lines
 
 
+def _removal_diffs(manifest: Manifest) -> list[str]:
+    """What uninstall would do to each of the user's files that is still there."""
+    plans = [(Path(h.path), *claude_hooks.plan_removal(h)[:2]) for h in manifest.hooks if Path(h.path).exists()]
+    plans += [(Path(b.path), *shared_rules.plan_removal(b)) for b in manifest.blocks if Path(b.path).exists()]
+    return [
+        f"delete {path} (notostack created it and nothing else is in it)" if after is None
+        else _diff(Item("", path, before, after, lambda: None))
+        for path, before, after in plans if before != after
+    ]
+
+
 def _remove_empty_manifest(home: Path) -> None:
     manifest = read_manifest(home)
     if manifest.tools or manifest.hooks or manifest.blocks or manifest.secrets:
@@ -309,7 +320,7 @@ def run_uninstall(args: argparse.Namespace, ctx: "Context") -> int:
         lines = _uninstall_lines(manifest, args.purge_secrets)
         print("\n".join(lines) if lines else "the manifest records nothing to remove")
         if args.dry_run:
-            print("dry run: nothing was written")
+            print("\n".join([*_removal_diffs(manifest), "dry run: nothing was written"]))
             return 0
         names = ", ".join(s.name for s in manifest.secrets) if args.purge_secrets else ""
         prompt = "Remove the above" + (f" and delete the secrets {names}" if names else "") + "? [y/N] "

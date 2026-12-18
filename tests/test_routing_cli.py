@@ -219,6 +219,18 @@ class LedgerCommandTests(unittest.TestCase):
                 self.assertEqual(run(self.home, argv)[0], 2)
 
 
+class FreeTierRouteTests(unittest.TestCase):
+    def test_route_gives_the_same_answer_as_run_for_this_directory(self):
+        with tempfile.TemporaryDirectory() as home:
+            write(home, "models.json", [{"id": "f", "tier": "free", "provider": "p"},
+                                        {"id": "haiku", "tier": "haiku", "provider": "anthropic"}])
+            argv = ["route", "--task-type", "review", "--size", "1", "--json"]
+            blocked = json.loads(run(home, argv)[1])
+            self.assertEqual((blocked["tier"], blocked["skipped"]), ("haiku", [["free", "not allowed for this project"]]))
+            write(home, "free_tier.json", {"allowed_projects": [str(Path.cwd())]})
+            self.assertEqual(json.loads(run(home, argv)[1])["tier"], "free")
+
+
 class RunCommandTests(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()

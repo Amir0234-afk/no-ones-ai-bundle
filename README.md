@@ -208,6 +208,25 @@ The shipped thresholds are untuned defaults:
 
 The ledger is `<home>/ledger.json` (`schema_version` 2; a version 1 ledger is read and upgraded on the next write). Per model it keeps request, token and cost counters in a fixed window (the model's `window_seconds`), plus values reported by response headers. `x-ratelimit-remaining-requests`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens` and `retry-after` are read, case-insensitively. Reset values may be `1s`, `6m0s`, `250ms` or plain seconds, and `retry-after` may be seconds or an HTTP date. Malformed values are ignored. `anthropic-ratelimit-*` headers are not read.
 
+## Free models and your code
+
+Free models are remote. `run` sends nothing to one unless you have listed the project in `<home>/free_tier.json` (`~/.notostack/free_tier.json` by default):
+
+```
+{"allowed_projects": ["~/code/my-public-project"]}
+```
+
+- The list starts empty. A project counts as listed when you run `notostack run` in that directory or below it, after following symlinks. Anywhere else the free tier is skipped: `run` uses a local model where the task's rule allows one, or the next paid tier, and says so on stderr. It is not an error. `route` gives the same answer.
+- **Never list a broad parent, such as your home folder or the folder that holds all your projects.** Everything below a listed directory is allowed, so that would include every private project in it. notostack does not stop you. List each project by itself. A second worktree of a project elsewhere needs its own entry.
+- The list is never read from a project, so a repository you clone cannot allow itself. A file that cannot be read or has a mistake in it turns the free tier off, with a warning.
+- notostack checks the directory, not the text. Private code pasted into a prompt in a listed project is sent. A model you put in the `local` tier is trusted to be local; Ollama's cloud models are not.
+
+Free providers may log prompts, even those that do not train on them. From their own pages on 2026-12-18 (terms change, check them yourself):
+
+- **Groq:** does not train on API data. It can keep requests up to 30 days for reliability or abuse cases, unless you switch on Zero Data Retention in your account's Data Controls. notostack cannot check that setting.
+- **Cloudflare Workers AI:** does not train on your content. AI Gateway logging, if you use it, stores whole prompts.
+- **OpenRouter `:free` models:** the provider behind a model may train on prompts. Do not use them for private code.
+
 ## Running a task
 
 ```
@@ -303,6 +322,7 @@ The gateway is LiteLLM 1.110.1 in its own venv at `<home>/gateway/venv`. The lib
 ```
 
 - Local models go to Ollama at `127.0.0.1:11434` (`laptop`) or to llama-swap at `127.0.0.1:8080` (`pc`). If yours listens elsewhere on this machine, pass its port at each start: `notostack gateway start --profile pc --local-port 9292`. `upstream` is the model name there; it defaults to `id`.
+- Free models are used only in projects you name (see Free models and your code).
 - Free-API models use `upstream` as LiteLLM's model name. Their key is the secret named in `secret` (`notostack secret set groq`). A model whose secret is not stored is skipped with a warning. The config holds only an environment-variable reference, never the key.
 - Claude tiers are refused: subscription OAuth never goes through the gateway.
 

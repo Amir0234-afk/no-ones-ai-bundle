@@ -37,6 +37,8 @@ class RunTaskTests(unittest.TestCase):
         self._dir = tempfile.TemporaryDirectory()
         self.home = Path(self._dir.name)
         (self.home / "models.json").write_text(json.dumps(MODELS), encoding="utf-8")
+        allowed = {"allowed_projects": [str(Path.cwd())]}  # these tests are about routing, not about the list
+        (self.home / "free_tier.json").write_text(json.dumps(allowed), encoding="utf-8")
 
     def tearDown(self):
         self._dir.cleanup()

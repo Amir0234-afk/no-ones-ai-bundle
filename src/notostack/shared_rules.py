@@ -65,8 +65,9 @@ def _run_advice(models: Sequence[Model]) -> str:
         return ""
     # Only the cheap tiers the catalog has are named. The top one covers the lower ones, since a task whose
     # minimum is local can climb to a free model.
+    limit = " Free models are used only in projects the user has listed." if "free" in cheap else ""
     return (f"For a task whose minimum tier is {cheap[-1]} or lower, `notostack run --task-type TYPE PROMPT`\n"
-            f"sends it to a {' or '.join(cheap)} model instead of Claude.")
+            f"sends it to a {' or '.join(cheap)} model instead of Claude.{limit}")
 
 
 def render(home: Path) -> str:

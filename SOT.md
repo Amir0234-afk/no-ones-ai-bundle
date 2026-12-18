@@ -150,6 +150,7 @@ Ties follow catalog order. Same input always gives the same output. Reason for f
 - User files are read as `utf-8-sig`.
 - A per-window request or token limit without `window_seconds` is a catalog error.
 - `rules.json` is `{"rules": [...], "subagents": {...}}`. `subagents` may be left out, and a bare list is still accepted; then the shipped `subagents` table applies.
+- `<home>/free_tier.json`, `{"allowed_projects": [...]}`: the only projects in which `run` and `route` may pick the `free` tier (DECISIONS fj). The working directory must be a listed directory or below one, symlinks followed. No file, a broken file or an unlisted project: the tier is skipped with the reason "not allowed for this project" and routing goes on upward. Never read from a repository.
 - Optional model fields `upstream` (the gateway's upstream model name, default `id`) and `secret` (the secret holding a free API's key). Only the gateway reads them.
 
 ### 5.6 Exit codes
@@ -173,6 +174,7 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 | `router.py` | `route`, `next_tier`, `Decision`, `NoRoute`, `RouteError`. Pure, no I/O. |
 | `adapters.py` | `Completion`, `AdapterError`, `openai_compatible`, `load_providers`, `build_adapters`, `is_loopback_url`. |
 | `claude_adapter.py` | `claude_cli`, `parse_result`, `child_environment`, `REQUIRED_FLAGS`. The Claude tier adapter. |
+| `free_tier.py` | The allow list for free models: `is_allowed`, `current_project`. |
 | `runner.py` | `run_task`, `RunResult`, `Attempt`, `TaskFailed`, `estimate_tokens`. |
 | `secretstore.py` | `open_store`, `select_backend`, `open_file_backend`, `set_secret`, `get_secret`, `delete_secret`, `list_secrets`, `default_passphrase`, `SecretsError`. |
 | `secrets_cli.py` | `secret` commands. |
@@ -192,7 +194,7 @@ The CLI rejects unknown task type and negative size at argument parsing (exit 2)
 
 ### 5.8 Files under `$NOTOSTACK_HOME`
 
-`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`, `manifest.json.lock`, `hook_log.jsonl` and `hook_log.jsonl.1` (the hook's decisions), `hook_log.jsonl.lock`, `secrets.cfg` (only without a native keychain), `gateway/` (`venv/`, `lock.txt`, `config.yaml`, `proxy.log`; `proxy.pid` and `master.key` while running), `claude/` (the empty working directory of the Claude adapter).
+`models.json` (optional), `rules.json` (optional), `providers.json` (optional), `free_tier.json` (optional), `ledger.json`, `ledger.json.lock`, `ledger.json.bad-<timestamp>`, `manifest.json`, `manifest.json.lock`, `hook_log.jsonl` and `hook_log.jsonl.1` (the hook's decisions), `hook_log.jsonl.lock`, `secrets.cfg` (only without a native keychain), `gateway/` (`venv/`, `lock.txt`, `config.yaml`, `proxy.log`; `proxy.pid` and `master.key` while running), `claude/` (the empty working directory of the Claude adapter).
 
 ## 6. Phase 0 machinery (locked)
 

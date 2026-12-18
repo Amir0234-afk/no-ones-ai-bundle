@@ -7,6 +7,8 @@ from notostack.ledger import Ledger, Remaining, remaining
 SKIP_NO_MODELS = "no models"
 SKIP_NONE_FIT = "none fit size"
 SKIP_NO_BUDGET = "no budget"
+SKIP_NOT_ALLOWED = "not allowed for this project"
+FREE_TIER = "free"
 RANK_UNLIMITED = 3
 RANK_FRACTION = 2
 RANK_RAW_TOKENS = 1
@@ -100,7 +102,9 @@ def route(
     ledger: Ledger,
     now: float,
     min_tier: str | None = None,
+    free_allowed: bool = True,
 ) -> Decision:
+    """``free_allowed`` is whether the caller may send this task to a free model (see free_tier.is_allowed)."""
     if task_type not in TASK_TYPES:
         raise RouteError(f"unknown task type {task_type!r}; expected one of {list(TASK_TYPES)}")
     if isinstance(size_tokens, bool) or not isinstance(size_tokens, int) or size_tokens < 0:
@@ -111,7 +115,11 @@ def route(
     floor = max(TIERS.index(rule.min_tier), TIERS.index(min_tier) if min_tier else 0)
     skipped: list[tuple[str, str]] = []
     for tier in TIERS[floor:]:
-        chosen, why = _pick([m for m in catalog if m.tier == tier], size_tokens, ledger, now)
+        models = [m for m in catalog if m.tier == tier]
+        if tier == FREE_TIER and models and not free_allowed:
+            skipped.append((tier, SKIP_NOT_ALLOWED))
+            continue
+        chosen, why = _pick(models, size_tokens, ledger, now)
         if chosen is not None:
             return Decision(tier, chosen.id, _describe(rule, skipped), tuple(skipped))
         skipped.append((tier, why))

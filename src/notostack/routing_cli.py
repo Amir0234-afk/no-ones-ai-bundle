@@ -7,6 +7,7 @@ from pathlib import Path
 from notostack.adapters import Adapter, ProviderConfigError
 
 from notostack.catalog import TASK_TYPES, CatalogError, load_models, load_rules
+from notostack.free_tier import current_project, is_allowed
 from notostack.ledger import (
     EMPTY_LEDGER,
     LEDGER_FILENAME,
@@ -17,7 +18,7 @@ from notostack.ledger import (
     record,
     warn_stderr,
 )
-from notostack.router import NoRoute, RouteError, route
+from notostack.router import FREE_TIER, NoRoute, RouteError, route
 from notostack.runner import TaskFailed, run_task
 
 FAILURE_EXIT_CODE = 1
@@ -62,8 +63,10 @@ def _route(args: argparse.Namespace, home: Path, now: float) -> int:
     catalog = load_models(home)
     rules = load_rules(home, warn_stderr)
     ledger = load_ledger(home / LEDGER_FILENAME)
+    has_free = any(model.tier == FREE_TIER for model in catalog)
+    free_allowed = has_free and is_allowed(home, current_project(), warn_stderr)  # the answer `run` would give here
     try:
-        decision = route(args.task_type, args.size, catalog, rules, ledger, now)
+        decision = route(args.task_type, args.size, catalog, rules, ledger, now, free_allowed=free_allowed)
     except NoRoute as exc:
         skipped = [list(pair) for pair in exc.skipped]
         if args.json:

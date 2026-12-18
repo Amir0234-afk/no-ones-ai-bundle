@@ -12,8 +12,9 @@ from typing import Any
 
 from notostack.adapters import Adapter, AdapterError, Completion
 from notostack.catalog import Model, load_models, load_rules
+from notostack.free_tier import FREE_TIER_FILENAME, current_project, is_allowed
 from notostack.ledger import LEDGER_FILENAME, LedgerTooNew, Warn, load_ledger, record, warn_stderr
-from notostack.router import NoRoute, next_tier, route
+from notostack.router import FREE_TIER, SKIP_NOT_ALLOWED, NoRoute, next_tier, route
 
 DEFAULT_MAX_ATTEMPTS = 3
 # ponytail: 4 characters per token is a rough estimate; callers that know the size pass it.
@@ -79,8 +80,11 @@ def run_task(
     size_tokens: int | None = None,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     warn: Warn = warn_stderr,
+    project: Path | None = None,
 ) -> RunResult:
-    """Route and run one task. Raises NoRoute (nothing routable at first), TaskFailed, CatalogError."""
+    """Route and run one task. Raises NoRoute (nothing routable at first), TaskFailed, CatalogError.
+
+    ``project`` decides whether free models may be used; by default it is the working directory."""
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
     size = estimate_tokens(prompt) if size_tokens is None else size_tokens
@@ -88,15 +92,23 @@ def run_task(
     rules = load_rules(home, warn)
     by_id = {model.id: model for model in catalog}
     ledger_path = home / LEDGER_FILENAME
+    has_free = any(model.tier == FREE_TIER for model in catalog)
+    free_allowed = has_free and is_allowed(home, project or current_project(), warn)
+    told = False
     attempts: list[Attempt] = []
     floor: str | None = None
     while len(attempts) < max_attempts:
         try:
-            decision = route(task_type, size, catalog, rules, load_ledger(ledger_path, warn), clock(), floor)
+            decision = route(
+                task_type, size, catalog, rules, load_ledger(ledger_path, warn), clock(), floor, free_allowed
+            )
         except NoRoute as exc:
             if not attempts:
                 raise
             raise TaskFailed(f"no higher tier to escalate to: {exc.reason}", tuple(attempts)) from exc
+        if not told and (FREE_TIER, SKIP_NOT_ALLOWED) in decision.skipped:
+            warn(f"free tier not used: this project is not in {home / FREE_TIER_FILENAME}")
+            told = True
         model = by_id[decision.model_id]
         adapter = adapters.get(model.provider)
         try:

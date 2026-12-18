@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers_routing import limits, model
 from notostack.ledger import (
@@ -137,6 +138,24 @@ class PersistenceTests(unittest.TestCase):
             record(path, CATALOG, "m", 1, 2, 6.0)
             self.assertEqual(load_ledger(path).models["m"].requests, 2)
             self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["ledger.json", "ledger.json.lock"])
+
+    def test_record_survives_a_denied_read_before_the_lock(self):
+        # Windows refuses to open a file another process is replacing; the read under the lock decides.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ledger.json")
+            record(path, CATALOG, "m", 1, 2, 5.0)
+            real_read = Path.read_text
+            calls = []
+
+            def denied_once(self, *args, **kwargs):
+                calls.append(self)
+                if len(calls) == 1:
+                    raise PermissionError(13, "Permission denied", str(self))
+                return real_read(self, *args, **kwargs)
+
+            with mock.patch.object(Path, "read_text", denied_once):
+                record(path, CATALOG, "m", 1, 2, 6.0)
+            self.assertEqual(load_ledger(path).models["m"].requests, 2)
 
     def test_record_uses_catalog_window(self):
         with tempfile.TemporaryDirectory() as directory:

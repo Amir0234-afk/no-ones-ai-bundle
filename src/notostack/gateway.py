@@ -28,7 +28,7 @@ from pathlib import Path
 from notostack.adapters import local_opener
 from notostack.catalog import CLAUDE_TIERS, Model
 from notostack.consent import Ask, Clock, Write, grant_consent
-from notostack.fileio import atomic_write_text
+from notostack.fileio import atomic_write_text, make_private_dir
 from notostack.manifest import Manifest, read_manifest, update_manifest
 from notostack.registry import ToolSpec
 
@@ -126,8 +126,12 @@ def lock_name(system: str | None = None, machine: str | None = None) -> str:
     return name
 
 
+def is_supported() -> bool:
+    return os.name != "nt"
+
+
 def _require_posix() -> None:
-    if os.name == "nt":
+    if not is_supported():
         raise GatewayError(UNSUPPORTED_HINT)
 
 
@@ -151,6 +155,7 @@ def install_gateway(home: Path, run: Run = run_command, uv: str = "uv", lock_tex
         lock_text = files("notostack").joinpath("data", "gateway", lock_name()).read_text("utf-8")
     target = gateway_dir(home)
     created = not target.exists()
+    make_private_dir(home)
     target.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
         target.chmod(PRIVATE_DIR_MODE)

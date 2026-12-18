@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.9.5 - unreleased
+
+Claude Code updates no longer need a notostack release (DECISIONS ev).
+
+- No Claude Code version is pinned, and the "verified against 2.1.339" warning on every `run` is gone. The adapter depends on the flags it passes and the JSON fields it reads. If an update removes a flag, Claude Code refuses the call and the attempt fails with a message naming the flag; `run` escalates as before, and no call runs without `--restricted` and `--tools ""`.
+- `notostack doctor` checks Claude Code (its version, and that `claude --help` lists every flag notostack uses), that the recorded hook is still in `settings.json` and its Python exists, and, when installed, whether the gateway runs. A missing `claude` is a warning, not a failure.
+- Measurement, for the v1.0.0 decision: the hook logs each decision (never the prompt) to `<home>/hook_log.jsonl`, and the new read-only `notostack report` estimates Claude Code usage and cost per model from its transcripts, matches the hook's changes to their subagents, and prices the same tokens on the requested model. Prices come from `data/prices.json` (list prices, 2026-12-18).
+- `notostack install --only ITEM` (repeatable: `hook`, `rules`, `gateway`) limits a dry run, `--yes` or the questions to those items, so `install --yes --only hook` adds the hook alone.
+- The CLAUDE.md block names only tiers that have a model in the catalog; each rule shows the tier the router would use. The block text changes on the next `notostack install`.
+- `install --dry-run --accept-license litellm` prints the license text the real install would show, and still records nothing.
+- `notostack report --baseline haiku|sonnet|opus` prices decisions that named no model on the given tier and labels every such figure `assumed baseline: <tier> (not observed)`. Without it, those decisions show counts and observed costs only, and the report says no saving can be stated. There is no default baseline.
+- File modes: the hook log is created 0600 and tightened to 0600 on its next write if broader; a `<home>` that notostack creates is 0700. `manifest.json` and `ledger.json` were already written 0600. Windows has no such modes.
+- `uninstall` prints the paths of the files it keeps (the hook log and the ledger) and says to delete them yourself to remove them.
+- Windows: a ledger write no longer fails when another process is replacing `ledger.json` at that moment.
+- README: lock files, uv's own installer messages, the hook with a missing `--home`, and when `uv_build` is downloaded at all.
+
+### Upgrade notes (from 0.9.3 or 0.9.4)
+
+No migration: the ledger, the manifest and the hook command in `settings.json` are unchanged.
+
+- Hook logging starts when the tool is upgraded (`sh install.sh` or `uv tool install`). No `notostack install` is needed: the hook command runs the tool's own Python, which the upgrade updates in place.
+- `uninstall` now leaves `<home>/hook_log.jsonl` (and `hook_log.jsonl.1`, if rotated) behind, next to the ledger, so `<home>` stays. It prints their paths; delete them yourself if you want them gone.
+- The hook log is owner-only (0600). A `<home>` that already exists keeps its mode; run `chmod 700 ~/.notostack` to tighten one created by an earlier version.
+- If you have the CLAUDE.md `routing` block, run `notostack install` again (or `notostack install --only rules`) to refresh its text. Until then the old block stays; it is advice only.
+
 ## v0.9.4 - 2026-12-18, patch
 
 Merged to `main` as 826e90c and tagged `v0.9.4`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50171707031) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50176583163). No GitHub Release.

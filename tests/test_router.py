@@ -6,7 +6,7 @@ from importlib.resources import files
 from helpers_routing import limits, model
 from notostack.catalog import TASK_TYPES, TIERS, CatalogError, parse_rules
 from notostack.ledger import EMPTY_LEDGER, apply_record, remaining
-from notostack.router import NoRoute, RouteError, next_tier, route
+from notostack.router import NoRoute, RouteError, next_tier, route, served_tier
 
 DEFAULT_RULES = parse_rules(
     files("notostack").joinpath("data", "rules.json").read_text(encoding="utf-8"), lambda _: None
@@ -230,6 +230,17 @@ class PropertyTests(unittest.TestCase):
                     if TIERS.index(m.tier) >= TIERS.index(rule_min):
                         fits = m.context_tokens is None or size <= m.context_tokens
                         self.assertFalse(fits and remaining(ledger, m, 100.0).usable)
+
+
+class ServedTierTests(unittest.TestCase):
+    def test_first_tier_at_or_above_the_minimum_that_has_a_model(self):
+        catalog = (model("loc", "local"), model("haiku", "haiku"))
+        self.assertEqual(served_tier("local", catalog), "local")
+        self.assertEqual(served_tier("free", catalog), "haiku")
+        self.assertEqual(served_tier("haiku", catalog), "haiku")
+
+    def test_none_when_no_tier_at_or_above_the_minimum_has_a_model(self):
+        self.assertIsNone(served_tier("sonnet", (model("loc", "local"),)))
 
 
 def pick_again_raises(task, size, catalog, ledger, now):

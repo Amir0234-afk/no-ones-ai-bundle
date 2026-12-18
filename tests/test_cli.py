@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
@@ -10,6 +11,8 @@ from pathlib import Path
 from notostack import __version__
 from notostack.cli import Context, main
 from notostack.doctor import DoctorInputs
+from notostack.manifest import HookEntry, Manifest, dump_manifest
+from notostack.paths import MANIFEST_FILENAME
 from notostack.registry import load_registry
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "tool_fixture.json"
@@ -27,7 +30,7 @@ def _inputs(tools, *, uv_present=True, runner_output="uv 0.11.23", python_versio
     )
 
 
-def _context(*, tty=False, answers=(), uv_present=True, python_version=(3, 12, 1), asked=None):
+def _context(*, tty=False, answers=(), uv_present=True, python_version=(3, 12, 1), asked=None, home=None):
     replies = iter(answers)
 
     def ask(prompt):
@@ -36,12 +39,15 @@ def _context(*, tty=False, answers=(), uv_present=True, python_version=(3, 12, 1
         return next(replies)
 
     fixture = load_registry(FIXTURE_PATH.read_text(encoding="utf-8"))
+    # Only the doctor reads the home, so a test that runs it passes its own temp home.
+    home_option = {} if home is None else {"home": lambda: home}
     return Context(
         is_tty=lambda: tty,
         ask=ask,
         registry=lambda: fixture,
         environment=lambda tools: _inputs(tools, uv_present=uv_present, python_version=python_version),
         clock=lambda: FIXED_NOW,
+        **home_option,
     )
 
 
@@ -75,31 +81,55 @@ class CliBasicsTests(unittest.TestCase):
 
 
 class DoctorCommandTests(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.home = Path(self._dir.name)
+
+    def tearDown(self):
+        self._dir.cleanup()
+
+    def _doctor(self, argv, **options):
+        return _run(argv, _context(home=self.home, **options))
+
     def test_text_output_has_one_line_per_check(self):
-        code, out, _ = _run(["doctor"], _context())
+        code, out, _ = self._doctor(["doctor"])
         self.assertEqual(code, 0)
         lines = out.splitlines()
-        self.assertEqual(len(lines), 5)
+        self.assertEqual(len(lines), 7)
         self.assertTrue(lines[0].startswith("OK   platform:"))
-        self.assertTrue(lines[-1].startswith("OK   node:"))
+        self.assertTrue(lines[-3].startswith("OK   node:"))
+        self.assertTrue(lines[-2].startswith("WARN claude:"))
+        self.assertTrue(lines[-1].startswith("OK   hook:"))
+
+    def test_hook_check_reads_the_notostack_home(self):
+        entry = HookEntry(path=str(self.home / "missing-settings.json"), event="PreToolUse", group={}, created="file")
+        (self.home / MANIFEST_FILENAME).write_text(dump_manifest(Manifest(schema_version=1, tools=(), hooks=(entry,))))
+        code, out, _ = self._doctor(["doctor"])
+        self.assertEqual(code, 0)
+        self.assertIn("WARN hook: recorded in the manifest but no longer in", out)
+
+    def test_fresh_home_reports_no_hook_and_no_gateway(self):
+        code, out, _ = self._doctor(["doctor"])
+        self.assertIn("OK   hook: not installed", out)
+        self.assertNotIn("gateway", out)
 
     def test_json_output_is_machine_readable(self):
-        code, out, _ = _run(["doctor", "--json"], _context())
+        code, out, _ = self._doctor(["doctor", "--json"])
         payload = json.loads(out)
         self.assertEqual(code, 0)
         self.assertTrue(payload["ok"])
         self.assertEqual(
             {check["name"] for check in payload["checks"]},
-            {"platform", "python", "uv", "notostack on PATH", "node"},
+            {"platform", "python", "uv", "notostack on PATH", "node", "claude", "hook"},
         )
 
     def test_fail_gives_exit_one(self):
-        code, out, _ = _run(["doctor"], _context(python_version=(3, 9, 18)))
+        code, out, _ = self._doctor(["doctor"], python_version=(3, 9, 18))
         self.assertEqual(code, 1)
         self.assertIn("FAIL python", out)
 
     def test_missing_uv_is_only_a_warning(self):
-        code, out, _ = _run(["doctor"], _context(uv_present=False))
+        code, out, _ = self._doctor(["doctor"], uv_present=False)
         self.assertEqual(code, 0)
         self.assertIn("WARN uv: not found on PATH", out)
 

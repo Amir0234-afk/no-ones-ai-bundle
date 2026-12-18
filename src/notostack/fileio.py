@@ -11,11 +11,17 @@ LOCK_POLL_SECONDS = 0.02
 REPLACE_RETRIES = 5
 REPLACE_DELAY_SECONDS = 0.02
 LOCK_FILE_MODE = 0o600
+PRIVATE_DIR_MODE = 0o700
 IS_WINDOWS = sys.platform == "win32"
 
 
 class LockTimeout(OSError):
     pass
+
+
+def make_private_dir(path: Path) -> None:
+    """mkdir -p. A directory this creates is owner-only (0700, ignored on Windows); an existing one keeps its mode."""
+    path.mkdir(mode=PRIVATE_DIR_MODE, parents=True, exist_ok=True)
 
 
 def _try_lock(fd: int) -> bool:
@@ -55,7 +61,7 @@ def file_lock(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> Iterator[None]:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private_dir(path.parent)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, LOCK_FILE_MODE)
     try:
         deadline = monotonic() + timeout
@@ -93,7 +99,7 @@ def atomic_write_text(
     replace: Callable[[str, Path], None] = os.replace,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private_dir(path.parent)
     fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:

@@ -11,10 +11,14 @@ import json
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from notostack import __version__
 from notostack.catalog import CLAUDE_TIERS, OTHER_SUBAGENTS, TIERS, load_models, load_rules, load_subagents
+from notostack.hook_log import append_record
 from notostack.ledger import LEDGER_FILENAME, load_ledger
 from notostack.paths import notostack_home
 from notostack.router import route
@@ -28,15 +32,32 @@ DEFAULT_SUBAGENT = "general-purpose"  # what Claude Code runs when subagent_type
 Output = dict[str, Any]
 
 
+@dataclass(frozen=True)
+class SubagentDecision:
+    """What the routing decided, plus the fields the decision log needs. ``output`` is None when unchanged."""
+
+    output: Output | None
+    requested: str | None
+    routed: str
+    subagent: str
+    task_type: str
+    size_tokens: int
+
+
 def _quiet(_: str) -> None:
     pass
 
 
-def route_subagent(tool_input: dict[str, Any], home: Path, now: float) -> Output | None:
+def _lowers(asked: str | None, routed: str) -> bool:
+    """True when the hook should set the model: none was asked, or a Claude tier above the routed one."""
+    if asked is None:
+        return True
+    return asked in CLAUDE_TIERS and TIERS.index(asked) > TIERS.index(routed)
+
+
+def route_subagent(tool_input: dict[str, Any], home: Path, now: float) -> SubagentDecision:
     """Set a missing model, or lower one above the routed Claude tier. Otherwise no change."""
     asked = tool_input.get("model") or None
-    if asked is not None and asked not in CLAUDE_TIERS:
-        return None  # an alias outside the ladder: lowering it could be raising it
     subagent = tool_input.get("subagent_type") or DEFAULT_SUBAGENT
     table = load_subagents(home)
     task_type = table.get(subagent, table[OTHER_SUBAGENTS])
@@ -47,16 +68,21 @@ def route_subagent(tool_input: dict[str, Any], home: Path, now: float) -> Output
     decision = route(
         task_type, size, claude_models, load_rules(home, _quiet), ledger, now, min_tier=CLAUDE_TIERS[0]
     )
-    if asked is not None and TIERS.index(asked) <= TIERS.index(decision.tier):
-        return None
-    context = (
-        f"notostack routing set this subagent's model to {decision.tier} (requested: {asked or 'none'}). "
-        f"Task type {task_type} from subagent type {subagent}, about {size} tokens, {decision.reason}."
-    )
+    output = None  # an alias outside the ladder, or already at or below the routed tier: no change
+    if _lowers(asked, decision.tier):
+        context = (
+            f"notostack routing set this subagent's model to {decision.tier} (requested: {asked or 'none'}). "
+            f"Task type {task_type} from subagent type {subagent}, about {size} tokens, {decision.reason}."
+        )
+        output = _routed_output(tool_input, decision.tier, context)
+    return SubagentDecision(output, asked, decision.tier, subagent, task_type, size)
+
+
+def _routed_output(tool_input: dict[str, Any], tier: str, context: str) -> Output:
     return {
         "hookSpecificOutput": {
             "hookEventName": EVENT,
-            "updatedInput": {**tool_input, "model": decision.tier},
+            "updatedInput": {**tool_input, "model": tier},
             "additionalContext": context,
         }
     }
@@ -64,7 +90,7 @@ def route_subagent(tool_input: dict[str, Any], home: Path, now: float) -> Output
 
 # Tool name to handler. The installed matcher is built from these keys, so routing another
 # tool is one more entry here; install then replaces the recorded group.
-HANDLERS: dict[str, Callable[[dict[str, Any], Path, float], Output | None]] = {
+HANDLERS: dict[str, Callable[[dict[str, Any], Path, float], SubagentDecision]] = {
     "Agent": route_subagent,
     "Task": route_subagent,  # the Agent tool's earlier name
 }
@@ -74,6 +100,33 @@ def matcher() -> str:
     return "|".join(HANDLERS)
 
 
+def _text_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _log_record(payload: dict[str, Any], decision: SubagentDecision, now: float) -> dict[str, Any]:
+    return {
+        "ts": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
+        "session_id": _text_or_none(payload.get("session_id")),
+        "tool_use_id": _text_or_none(payload.get("tool_use_id")),
+        "tool_name": payload.get("tool_name"),
+        "subagent_type": decision.subagent,
+        "task_type": decision.task_type,
+        "size_tokens": decision.size_tokens,
+        "requested_model": _text_or_none(decision.requested),
+        "routed_tier": decision.routed,
+        "changed": decision.output is not None,
+        "notostack_version": __version__,
+    }
+
+
+def _log_decision(payload: dict[str, Any], decision: SubagentDecision, home: Path, now: float) -> None:
+    try:
+        append_record(home, _log_record(payload, decision, now))
+    except Exception:  # noqa: BLE001 - logging must never change the hook's output or exit code
+        pass
+
+
 def respond(payload: Any, home: Path, now: float) -> Output | None:
     if not isinstance(payload, dict) or payload.get("hook_event_name") != EVENT:
         return None
@@ -81,7 +134,9 @@ def respond(payload: Any, home: Path, now: float) -> Output | None:
     tool_input = payload.get("tool_input")
     if handler is None or not isinstance(tool_input, dict):
         return None
-    return handler(tool_input, home, now)
+    decision = handler(tool_input, home, now)
+    _log_decision(payload, decision, home, now)
+    return decision.output
 
 
 def run_hook(read: Callable[[], str], write: Callable[[str], Any], home: Path, now: float) -> int:

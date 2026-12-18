@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -408,6 +409,24 @@ class DryRunTests(Sandbox):
                      f"manifest: {self.home / 'manifest.json'}"):
             self.assertIn(text, out)
 
+    def test_uninstall_says_it_keeps_the_hook_log_and_ledger_and_how_to_remove_them(self):
+        self.install()
+        kept = (self.home / "hook_log.jsonl", self.home / "ledger.json")
+        for path in kept:
+            path.write_text("{}\n", encoding="utf-8")
+        code, out, _ = self.run_cli("uninstall", "--yes")
+        self.assertEqual(code, 0)
+        for path in kept:
+            self.assertTrue(path.exists())
+            self.assertIn(f"kept {path}", out)
+        self.assertIn("delete them yourself", out)
+
+    def test_uninstall_mentions_no_kept_files_when_there_are_none(self):
+        self.install()
+        code, out, _ = self.run_cli("uninstall", "--yes")
+        self.assertEqual(code, 0)
+        self.assertNotIn("kept", out)
+
     def test_uninstall_dry_run_writes_nothing(self):
         self.install()
         before = self.snapshot()
@@ -493,6 +512,15 @@ class GatewayStepTests(Sandbox):
         self.assertEqual((code, self.asked), (0, []))
 
     @POSIX_ONLY
+    @OFFERS_GATEWAY
+    def test_the_dry_run_prints_no_license_once_consent_is_recorded(self):
+        self.install("--accept-license", "litellm")
+        shutil.rmtree(self.home / "gateway")  # consent stays in the manifest; the install would not ask again
+        out = self.run_cli("install", "--dry-run", "--accept-license", "litellm")[1]
+        self.assertIn("will create", out)
+        self.assertNotIn("License:", out)
+
+    @POSIX_ONLY
     def test_the_license_text_is_printed_before_the_flag_installs_anything(self):
         text = f"License: {load_bundled_registry()[0].license}"
         for tty in (False, True):
@@ -527,13 +555,111 @@ class GatewayStepTests(Sandbox):
             self.assertNotIn("License:", self.install("--accept-license", "litellm"))
         with OFFERS_GATEWAY:
             self.assertNotIn("License:", self.install())
-            self.assertNotIn("License:", self.install("--dry-run", "--accept-license", "litellm"))
+            self.assertNotIn("License:", self.run_cli("install", "--dry-run")[1])
+
+    @OFFERS_GATEWAY
+    def test_the_dry_run_shows_the_license_text_and_records_nothing(self):
+        spec = load_bundled_registry()[0]
+        before = self.snapshot()
+        code, out, err = self.run_cli("install", "--dry-run", "--accept-license", "litellm")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"Tool:    {spec.tool} {spec.pinned_version}", out)
+        self.assertEqual(out.count(f"License: {spec.license}"), 1)
+        self.assertIn(f"URL:     {spec.license_url}", out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.home / "manifest.json").exists())
+        self.assertEqual(self.uv.calls, [])
 
     def test_windows_skips_the_gateway(self):
         with mock.patch("notostack.setup_cli.GATEWAY_SUPPORTED", False):
             out = self.install("--accept-license", "litellm")
         self.assertIn("gateway: not offered on this OS", out)
         self.assertEqual(self.uv.calls, [])
+
+
+class OnlyTests(Sandbox):
+    def test_an_unknown_item_is_a_usage_error(self):
+        before = self.snapshot()
+        code, _, err = self.run_cli("install", "--yes", "--only", "nope")
+        self.assertEqual((code, self.snapshot()), (2, before))
+        self.assertIn("invalid choice", err)
+
+    def test_only_hook_leaves_claude_md_and_the_gateway_alone(self):
+        code, out, err = self.run_cli("install", "--dry-run", "--only", "hook")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("settings.json", out)
+        for text in ("CLAUDE.md", "gateway", "--accept-license"):
+            self.assertNotIn(text, out)
+
+    def test_only_hook_writes_only_the_hook(self):
+        self.run_cli("install", "--yes", "--only", "hook")
+        self.assertFalse(self.rules.exists())
+        manifest = read_manifest(self.home)
+        self.assertEqual((len(manifest.hooks), manifest.blocks, manifest.tools), (1, (), ()))
+
+    def test_only_rules_writes_only_the_claude_md_block(self):
+        self.run_cli("install", "--yes", "--only", "rules")
+        self.assertFalse(self.settings.exists())
+        manifest = read_manifest(self.home)
+        self.assertEqual((manifest.hooks, len(manifest.blocks), manifest.tools), ((), 1, ()))
+
+    @OFFERS_GATEWAY
+    def test_only_hook_interactively_asks_one_question(self):
+        code, _, _ = self.run_cli("install", "--only", "hook", tty=True, answers=("n",))
+        self.assertEqual((code, self.asked), (1, ["Apply this change? [y/N] "]))
+        self.assertFalse(self.settings.exists())
+
+    @OFFERS_GATEWAY
+    def test_only_gateway_without_the_license_flag_says_how_to_install_it(self):
+        self.claude.rmdir()
+        code, out, err = self.run_cli("install", "--yes", "--only", "gateway")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("--accept-license litellm", out)
+        self.assertEqual(self.uv.calls, [])
+
+    @OFFERS_GATEWAY
+    def test_only_gateway_is_offered_interactively_and_nothing_else_is_asked(self):
+        self.run_cli("install", "--only", "gateway", tty=True, answers=("n",))
+        self.assertEqual(self.asked, ["Install the gateway (uses the network)? [y/N] "])
+        self.assertFalse(self.settings.exists())
+
+    @POSIX_ONLY
+    @OFFERS_GATEWAY
+    def test_only_gateway_with_the_license_installs_only_the_gateway(self):
+        self.install("--only", "gateway", "--accept-license", "litellm")
+        self.assertTrue((self.home / "gateway" / "venv").exists())
+        self.assertFalse(self.settings.exists())
+        manifest = read_manifest(self.home)
+        self.assertEqual((manifest.hooks, manifest.blocks, len(manifest.tools)), ((), (), 1))
+
+    @OFFERS_GATEWAY
+    def test_repeated_only_flags_select_several_items(self):
+        code, out, _ = self.run_cli("install", "--dry-run", "--only", "hook", "--only", "rules")
+        self.assertEqual(code, 0)
+        self.assertIn("CLAUDE.md", out)
+        self.assertNotIn("gateway", out)
+
+    @OFFERS_GATEWAY
+    def test_naming_every_item_is_the_same_as_naming_none(self):
+        plain = self.run_cli("install", "--dry-run", "--accept-license", "litellm")
+        named = self.run_cli(
+            "install", "--dry-run", "--accept-license", "litellm",
+            "--only", "hook", "--only", "rules", "--only", "gateway",
+        )
+        self.assertEqual(named, plain)
+
+    def test_help_says_what_yes_and_only_do_together(self):
+        code, out, _ = self.run_cli("install", "--help")
+        self.assertEqual(code, 0)
+        self.assertIn("--only", out)
+        self.assertIn("with --only, applies only those items", " ".join(out.split()))
+
+    @OFFERS_GATEWAY
+    def test_yes_with_only_applies_only_the_named_items(self):
+        out = self.install("--only", "rules")
+        self.assertIn("applied: rules", out)
+        self.assertNotIn("applied: hook", out)
+        self.assertFalse(self.settings.exists())
 
 
 class SecretsTests(Sandbox):

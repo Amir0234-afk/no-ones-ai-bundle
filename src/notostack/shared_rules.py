@@ -5,20 +5,22 @@ so the advice and the routing data cannot drift. Each target gets a marked block
 manifest's ``blocks`` list and removed exactly on uninstall. Copies, not symlinks, until after V1.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from string import Template
 
 from notostack.catalog import (
-    OTHER_SUBAGENTS, TASK_TYPES, TIERS, Rule, load_models, load_rules, load_subagents, read_data,
+    OTHER_SUBAGENTS, TASK_TYPES, TIERS, Model, Rule, load_models, load_rules, load_subagents, read_data,
 )
 from notostack.claude_hooks import claude_dir
 from notostack.manifest import Manifest, OwnedBlock, update_manifest
 from notostack.markers import HTML_STYLE, remove_block, upsert_block
+from notostack.router import served_tier
 from notostack.textfile import apply_to_file
 
 TEMPLATE_FILENAME = "shared_rules.md"
+NO_MODEL = "no model"  # shown for a rule no tier at or above its minimum can serve; names no tier
 
 
 class SharedRulesError(Exception):
@@ -38,39 +40,53 @@ TARGETS: dict[str, Target] = {
 }
 
 
-def _sizes(rules: list[Rule]) -> str:
+def _sizes(rules: list[Rule], models: Sequence[Model]) -> str:
+    """One clause per size band, naming the tier the router starts from for it (see router.served_tier).
+
+    A band that the next band shares its tier with adds nothing, so it is left out.
+    """
+    tiers = [served_tier(rule.min_tier, models) or NO_MODEL for rule in rules]
     parts = []
-    for rule in rules:
+    for index, rule in enumerate(rules):
+        if index + 1 < len(rules) and tiers[index + 1] == tiers[index]:
+            continue
         if rule.max_size_tokens is not None:
-            parts.append(f"up to {rule.max_size_tokens} tokens {rule.min_tier}")
+            parts.append(f"up to {rule.max_size_tokens} tokens {tiers[index]}")
         else:
-            parts.append(f"{'larger' if parts else 'any size'} {rule.min_tier}")
+            parts.append(f"{'larger' if parts else 'any size'} {tiers[index]}")
     return ", ".join(parts)
 
 
-def _run_advice(home: Path) -> str:
+def _run_advice(models: Sequence[Model]) -> str:
     """Suggest `notostack run` only when the catalog has a model that is not Claude."""
-    found = {model.tier for model in load_models(home)}
+    found = {model.tier for model in models}
     cheap = [tier for tier in ("local", "free") if tier in found]
     if not cheap:
         return ""
-    # A task whose minimum is local can climb to a free model, never the other way round.
-    minimum = "local or free" if "free" in cheap else "local"
-    return (f"For a task whose minimum tier is {minimum}, `notostack run --task-type TYPE PROMPT`\n"
+    # Only the cheap tiers the catalog has are named. The top one covers the lower ones, since a task whose
+    # minimum is local can climb to a free model.
+    return (f"For a task whose minimum tier is {cheap[-1]} or lower, `notostack run --task-type TYPE PROMPT`\n"
             f"sends it to a {' or '.join(cheap)} model instead of Claude.")
 
 
 def render(home: Path) -> str:
-    """The shared rules text: the template filled from rules.json."""
+    """The shared rules text: the template filled from rules.json and the catalog.
+
+    Only tiers that have a model in the catalog are named; a rule's tier is the one the router would start from.
+    """
+    models = load_models(home)
     rules, subagents = load_rules(home, lambda _: None), load_subagents(home)
     named = [f"{name}: {task}" for name, task in subagents.items() if name != OTHER_SUBAGENTS]
+    served = {model.tier for model in models}
     text, source = read_data(home, TEMPLATE_FILENAME)
     try:
         return Template(text).substitute(
-            tiers=", ".join(TIERS),
-            task_rules="\n".join(f"- {t}: {_sizes([r for r in rules if r.task_type == t])}" for t in TASK_TYPES),
+            tiers=", ".join(tier for tier in TIERS if tier in served),
+            task_rules="\n".join(
+                f"- {t}: {_sizes([r for r in rules if r.task_type == t], models)}" for t in TASK_TYPES
+            ),
             subagents=f"{'; '.join(named)}; any other: {subagents[OTHER_SUBAGENTS]}",
-            run_advice=_run_advice(home),
+            run_advice=_run_advice(models),
         ).rstrip("\n")
     except (KeyError, ValueError) as exc:
         raise SharedRulesError(f"{source}: unknown or malformed placeholder: {exc}") from None

@@ -15,13 +15,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from notostack import claude_hooks, gateway, shared_rules
-from notostack.consent import is_accepted_answer
+from notostack.consent import has_consent, is_accepted_answer, license_lines
 from notostack.gateway import GatewayError
+from notostack.hook_log import LOG_FILENAME, ROTATED_FILENAME
+from notostack.ledger import LEDGER_FILENAME
 from notostack.manifest import LOCK_SUFFIX, Manifest, ManifestError, read_manifest
 from notostack.jsonkey import parse_object, serialize_like
 from notostack.markers import HTML_STYLE, upsert_block
 from notostack.paths import MANIFEST_FILENAME
-from notostack.registry import find_tool
+from notostack.registry import ToolSpec, find_tool
 from notostack.secretstore import SecretsError, delete_secret
 
 if TYPE_CHECKING:
@@ -34,6 +36,10 @@ GATEWAY_TOOL = "litellm"
 GATEWAY_SUPPORTED = os.name != "nt"
 APPLY_PROMPT = "Apply this change? [y/N] "
 GATEWAY_PROMPT = "Install the gateway (uses the network)? [y/N] "
+HOOK_ITEM = "hook"
+RULES_ITEM = "rules"
+GATEWAY_ITEM = "gateway"
+ONLY_CHOICES = (HOOK_ITEM, RULES_ITEM, GATEWAY_ITEM)
 HANDLED_ERRORS = (claude_hooks.HooksError, shared_rules.SharedRulesError, GatewayError, SecretsError, ValueError, OSError)
 
 
@@ -50,10 +56,17 @@ class Item:
 def add_parsers(subcommands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     install = subcommands.add_parser("install", help="add the routing hook, the CLAUDE.md block and (optionally) the gateway")
     install.add_argument("--dry-run", action="store_true", help="show each change as a diff and write nothing")
-    install.add_argument("--yes", action="store_true", help="apply every change without asking (does not accept licenses)")
+    install.add_argument(
+        "--yes", action="store_true",
+        help="apply every change without asking (does not accept licenses); with --only, applies only those items",
+    )
     install.add_argument(
         "--accept-license", action="append", default=[], metavar="TOOL",
         help="accept a tool's license and install it (repeatable; today: litellm)",
+    )
+    install.add_argument(
+        "--only", action="append", default=[], choices=ONLY_CHOICES, metavar="ITEM",
+        help="plan only this item (repeatable; one of: hook, rules, gateway; default: all of them)",
     )
     uninstall = subcommands.add_parser("uninstall", help="remove everything the manifest records, in reverse order")
     uninstall.add_argument("--dry-run", action="store_true", help="list what would be removed and write nothing")
@@ -74,10 +87,7 @@ def _relays(path: Path, text: str) -> bool:
     return bool(text) and serialize_like(parse_object(text), text) != text
 
 
-def _plan_items(home: Path, claude: Path) -> list[Item]:
-    if not claude.is_dir():
-        raise claude_hooks.HooksError(f"{claude} not found: is Claude Code installed?")
-    manifest = read_manifest(home)
+def _plan_hook(home: Path, claude: Path, manifest: Manifest) -> Item:
     settings = claude / claude_hooks.SETTINGS_FILENAME
     group = claude_hooks.hook_group(home)
     previous = next((h for h in manifest.hooks if (h.path, h.event) == (str(settings), claude_hooks.EVENT)), None)
@@ -85,17 +95,35 @@ def _plan_items(home: Path, claude: Path) -> list[Item]:
     if settings.exists() and _relays(settings, hook_before):
         print(f"note: {settings} is laid out differently from how notostack writes JSON; the whole file will be "
               "re-laid-out (same data), and uninstall will not restore the old layout")
+    return Item(HOOK_ITEM, settings, hook_before, hook_after, lambda: claude_hooks.install(home, claude),
+                adopts=previous is None and hook_before == hook_after)
+
+
+def _plan_rules(home: Path, claude: Path, manifest: Manifest) -> Item:
     target = shared_rules.TARGETS["claude-code"]
     rules = claude / target.filename
     has_block = any((b.path, b.block_id) == (str(rules), target.block_id) for b in manifest.blocks)
     rules_before = rules.read_bytes().decode("utf-8") if rules.exists() else ""
     rules_after = upsert_block(rules_before, target.block_id, shared_rules.render(home), HTML_STYLE)
-    return [
-        Item("hook", settings, hook_before, hook_after, lambda: claude_hooks.install(home, claude),
-             adopts=previous is None and hook_before == hook_after),
-        Item("rules", rules, rules_before, rules_after, lambda: shared_rules.install(home, {"claude-code": claude}),
-             adopts=not has_block and rules_before == rules_after),
-    ]
+    return Item(
+        RULES_ITEM, rules, rules_before, rules_after, lambda: shared_rules.install(home, {"claude-code": claude}),
+        adopts=not has_block and rules_before == rules_after,
+    )
+
+
+def _plan_items(home: Path, claude: Path, wanted: frozenset[str]) -> list[Item]:
+    """The wanted Claude Code items, hook first. Claude Code must exist only when one of them is wanted."""
+    if not wanted & {HOOK_ITEM, RULES_ITEM}:
+        return []
+    if not claude.is_dir():
+        raise claude_hooks.HooksError(f"{claude} not found: is Claude Code installed?")
+    manifest = read_manifest(home)
+    planned = []
+    if HOOK_ITEM in wanted:
+        planned.append(_plan_hook(home, claude, manifest))
+    if RULES_ITEM in wanted:
+        planned.append(_plan_rules(home, claude, manifest))
+    return planned
 
 
 def _approved(ctx: "Context", prompt: str) -> bool:
@@ -117,14 +145,73 @@ def _gateway_plan(accepted: frozenset[str], home: Path) -> tuple[str, bool]:
             f"(hash-pinned {GATEWAY_TOOL}; uses the network)"), True
 
 
-def _install_gateway(ctx: "Context", accepted: frozenset[str], interactive: bool) -> bool:
+def _gateway_spec(ctx: "Context") -> ToolSpec:
     spec = find_tool(ctx.registry(), GATEWAY_TOOL)
     if spec is None:
         raise GatewayError(f"{GATEWAY_TOOL} is not in the tool registry")
+    return spec
+
+
+def _install_gateway(ctx: "Context", accepted: frozenset[str], interactive: bool) -> bool:
     return gateway.install(
-        ctx.home(), spec, accepted=accepted, ask=ctx.ask if interactive else None, write=print,
+        ctx.home(), _gateway_spec(ctx), accepted=accepted, ask=ctx.ask if interactive else None, write=print,
         clock=ctx.clock, run=ctx.gateway_run,
     )
+
+
+def _preview_license(ctx: "Context", home: Path) -> None:
+    """Dry run: print the license text the install would show before installing the gateway. Records nothing.
+
+    Like the install, it prints nothing when consent is already recorded.
+    """
+    spec = _gateway_spec(ctx)
+    if has_consent(read_manifest(home), spec.tool, spec.pinned_version):
+        return
+    for line in license_lines(spec):
+        print(line)
+
+
+def _selected(args: argparse.Namespace) -> frozenset[str]:
+    """The items to act on: the --only names, or every item when none was named."""
+    return frozenset(args.only) or frozenset(ONLY_CHOICES)
+
+
+def _show_items(planned: list[Item], items: list[Item]) -> None:
+    for item in planned:
+        if item not in items:
+            print(f"{item.label}: already present in {item.path}")
+    for item in items:
+        print(f"{item.label}: {item.path}\n" + (
+            "already present in the file; it will be adopted into the manifest (the file is not changed)"
+            if item.adopts else _diff(item)))
+
+
+def _report_gateway(wanted: frozenset[str], accepted: frozenset[str], home: Path) -> bool:
+    """Print the gateway's status line when the gateway is wanted. True when the flag asks for it."""
+    if GATEWAY_ITEM not in wanted:
+        return False
+    line, requested = _gateway_plan(accepted, home)
+    print(line)
+    return requested
+
+
+def _apply_items(ctx: "Context", items: list[Item], yes: bool) -> list[Item]:
+    applied = [item for item in items if yes or _approved(ctx, APPLY_PROMPT)]
+    for item in applied:
+        item.apply()
+        print(f"applied: {item.label}")
+    return applied
+
+
+def _gateway_step(
+    ctx: "Context", wanted: frozenset[str], requested: bool, accepted: frozenset[str], interactive: bool, home: Path,
+) -> bool:
+    """Install the gateway when the flag asked for it or, interactively, the user says yes. True when installed."""
+    offered = (GATEWAY_ITEM in wanted and not requested and GATEWAY_SUPPORTED and interactive
+               and not gateway.is_installed(home))
+    if not (requested or (offered and _approved(ctx, GATEWAY_PROMPT))):
+        return False
+    return _install_gateway(ctx, accepted, interactive)
 
 
 def run_install(args: argparse.Namespace, ctx: "Context") -> int:
@@ -138,31 +225,21 @@ def run_install(args: argparse.Namespace, ctx: "Context") -> int:
         print("error: not a terminal, so nothing was changed; pass --yes to apply, or --dry-run to preview", file=sys.stderr)
         return FAILURE_EXIT_CODE
     home = ctx.home()
+    wanted = _selected(args)
     try:
-        planned = _plan_items(home, ctx.claude_dir())
+        planned = _plan_items(home, ctx.claude_dir(), wanted)
         items = [item for item in planned if item.before != item.after or item.adopts]
-        for item in planned:
-            if item not in items:
-                print(f"{item.label}: already present in {item.path}")
-        for item in items:
-            print(f"{item.label}: {item.path}\n" + (
-                "already present in the file; it will be adopted into the manifest (the file is not changed)"
-                if item.adopts else _diff(item)))
-        line, requested = _gateway_plan(accepted, home)
-        print(line)
+        _show_items(planned, items)
+        requested = _report_gateway(wanted, accepted, home)
         if items or requested:
             print(f"manifest: {home / MANIFEST_FILENAME} records these changes (used by uninstall)")
         if args.dry_run:
+            if requested:
+                _preview_license(ctx, home)
             print("dry run: nothing was written")
             return 0
-        applied = [item for item in items if args.yes or _approved(ctx, APPLY_PROMPT)]
-        for item in applied:
-            item.apply()
-            print(f"applied: {item.label}")
-        offered = not requested and GATEWAY_SUPPORTED and interactive and not gateway.is_installed(home)
-        gateway_done = (requested or (offered and _approved(ctx, GATEWAY_PROMPT))) and _install_gateway(
-            ctx, accepted, interactive
-        )
+        applied = _apply_items(ctx, items, args.yes)
+        gateway_done = _gateway_step(ctx, wanted, requested, accepted, interactive, home)
     except HANDLED_ERRORS as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE
@@ -191,6 +268,17 @@ def _remove_empty_manifest(home: Path) -> None:
         home.rmdir()  # only when empty: a ledger or catalog override is the user's
     except OSError:
         pass
+
+
+def _kept_lines(home: Path) -> list[str]:
+    """Usage data that uninstall leaves in place: the hook decision log and the ledger."""
+    names = (LOG_FILENAME, ROTATED_FILENAME, LEDGER_FILENAME, LEDGER_FILENAME + LOCK_SUFFIX)
+    kept = [home / name for name in names if (home / name).exists()]
+    if not kept:
+        return []
+    return [f"kept {path}" for path in kept] + [
+        f"these hold your usage data; to remove them, delete them yourself (and then {home} if it is empty)"
+    ]
 
 
 def _uninstall_all(ctx: "Context", manifest: Manifest, purge: bool) -> None:
@@ -232,5 +320,5 @@ def run_uninstall(args: argparse.Namespace, ctx: "Context") -> int:
     except HANDLED_ERRORS as exc:
         print(f"error: {exc}", file=sys.stderr)
         return FAILURE_EXIT_CODE
-    print("uninstalled")
+    print("\n".join(["uninstalled", *_kept_lines(home)]))
     return 0

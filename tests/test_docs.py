@@ -74,7 +74,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn(f"cd {url.rsplit('/', 1)[1]}", lines)
 
     def test_status_block_is_at_the_top(self):
-        top = self.readme[: self.readme.index("\n## Prerequisites")]
+        top = self.readme[: self.readme.index("\n## Install guide")]
         self.assertIn(f"**Status: public beta ({__version__}).**", top)
         for words in ("Proven", "CI only", "Not verified", "No token saving has been measured"):
             self.assertIn(words, top)

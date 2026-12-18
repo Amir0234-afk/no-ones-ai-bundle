@@ -130,7 +130,8 @@ plan_install() {
     say "  2. uv tool install --force \"$(install_spec)\""
     say "  3. run notostack doctor"
     say "This does not edit ~/.claude. Afterwards run: notostack install --dry-run"
-    say "Network: uv fetches the build backend uv_build==$UV_VERSION from PyPI during step 2."
+    say "Network: with uv $UV_VERSION, step 2 uses uv's built-in build backend and downloads nothing for the build."
+    say "         With another uv version, step 2 fetches uv_build==$UV_VERSION from PyPI (pinned by version, not hash)."
 }
 
 plan_uninstall() {

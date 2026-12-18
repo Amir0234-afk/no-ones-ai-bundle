@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.9.6 - unreleased
+
+Documents only, plus one corrected installer message. No change to routing, the hook, the ledger or the gateway.
+
+- README: a step-by-step install guide for a first-time visitor (what you need, install, check, preview, wire, see it work, update, undo, troubleshooting).
+- New `docs/PROJECT_RECORD.md`: the decisions taken during development and why, what was built, and what was considered and not done.
+- `install.sh` and `install.ps1` no longer say uv always fetches `uv_build` from PyPI: with the pinned uv 0.11.23 nothing is fetched for the build; with another uv, `uv_build==0.11.23` is fetched, pinned by version, not hash.
+- README and SOT: what was seen live on Claude Code 2.1.352, including auto mode refusing a hook-changed subagent call once (and the decision log then holding two records for it); SOT gains the measurement-phase routine (section 14).
+
 ## v0.9.5 - 2026-12-18
 
 Merged to `main` as 1e4ea0c and tagged `v0.9.5`. CI green, 14 of 14 jobs, on `phase1` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50204102330) and on `main` (https://github.com/No-ones-studio/no-ones-ai-bundle/actions/runs/50204670440). No GitHub Release.

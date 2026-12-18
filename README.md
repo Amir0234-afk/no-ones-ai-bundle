@@ -4,44 +4,84 @@ A command-line tool for Claude Code users: a deterministic model router with a l
 
 Savings depend on how much of your work goes through `notostack run` and subagents; your main Claude Code session is not routed. **No end-to-end saving has been measured.**
 
-**Status: public beta (0.9.5).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet.
+**Status: public beta (0.9.6).** The commands work, interfaces and defaults may still change, and there is no v1.0.0 yet. Why it works this way, and what was decided, built and left out: [docs/PROJECT_RECORD.md](docs/PROJECT_RECORD.md).
 
-- **Proven** by hand on one Linux x86_64 machine with Claude Code 2.1.339 (2026-12-09, on 0.9.1; 0.9.2 and 0.9.3 change documents, what is printed and one install message only): the install script, `install` and `uninstall` against a real `~/.claude` (the files came back byte-identical), `route` and the ledger, the subagent hook in a live call, one Claude tier call, the gateway with a local Ollama model (`laptop` profile), its refusal of another program on port 4000, and secrets in Linux Secret Service and in the encrypted file. On 2026-12-15 the install, `notostack install` and undo commands of this README were also run from a fresh clone of `main` in a throwaway home.
+- **Proven** by hand on one Linux x86_64 machine with Claude Code 2.1.339 (2026-12-09, on 0.9.1; 0.9.2 and 0.9.3 change documents, what is printed and one install message only): the install script, `install` and `uninstall` against a real `~/.claude` (the files came back byte-identical), `route` and the ledger, the subagent hook in a live call, one Claude tier call, the gateway with a local Ollama model (`laptop` profile), its refusal of another program on port 4000, and secrets in Linux Secret Service and in the encrypted file. On 2026-12-15 the install, `notostack install` and undo commands of this README were also run from a fresh clone of `main` in a throwaway home. On 2026-12-18 v0.9.5 was installed over 0.9.3 on that machine with Claude Code 2.1.352: `settings.json` and the manifest were byte-identical before and after, `doctor` passed, and a live subagent call fired the hook, which wrote its first decision to the log.
 - **CI only:** the test suite on Linux, Windows and macOS (Python 3.10, 3.12, 3.14); the install scripts on Linux, macOS, Windows PowerShell 5.1 and pwsh; the gateway on macOS, with a stand-in proxy instead of LiteLLM.
 - **Not verified:** Claude Code on Windows or macOS; real LiteLLM on macOS; the `pc` gateway profile; any cloud free-tier provider with a real key; escalation into the Claude tiers (tested with stubs); macOS Keychain and Windows Credential Manager; the chat pack inside claude.ai.
-- **No token saving has been measured.**
+- **No token saving has been measured.** Measurement runs weekly from 2026-12-18 with `notostack report`; v1.0.0 waits for those results.
 
-## Prerequisites
+## Install guide (step by step)
 
-- Linux, macOS or Windows, and `git`. The gateway needs Linux x86_64 or macOS arm64.
-- Python 3.10 or newer. uv downloads one if none is found.
-- [uv](https://docs.astral.sh/uv/): you do not need it in advance. The install script installs the pinned version if it is missing (on Linux and macOS that step needs `curl`).
-- Network access during installation.
-- Optional: [Ollama](https://ollama.com) for local models. Optional: [Claude Code](https://claude.com/claude-code) (`claude`, logged in), needed for the hook to matter and for the Claude tiers.
+This walks you from nothing to a working setup. It takes about five minutes, plus downloads. Every step that changes your machine shows its plan first and asks before doing it, and everything can be undone (step 9).
 
-## Install
+**What you end up with:** the `notostack` command; optionally a Claude Code hook that picks the model for each subagent Claude starts (and logs each decision); optionally a block of model-choice advice in `~/.claude/CLAUDE.md`; optionally a local gateway for local and free models. Your main Claude Code session is never re-routed.
 
-Linux and macOS:
+### Step 0. Check what you need
+
+| Need | Notes |
+|---|---|
+| Linux, macOS or Windows | The optional gateway needs Linux x86_64 or macOS arm64. |
+| `git` | To get the code. |
+| Network access | During the install only. |
+| `curl` (Linux and macOS) | Only if uv is missing: the script downloads uv's installer with it. |
+| [Claude Code](https://claude.com/claude-code), installed and logged in | Needed for the hook and for the Claude tiers. Check with `claude --version`. Without it, notostack still routes and runs local and free models. |
+| Python 3.10 or newer, [uv](https://docs.astral.sh/uv/) | You do not need either in advance: the script installs uv 0.11.23 if it is missing, and uv fetches a Python if none is found. |
+| Optional: [Ollama](https://ollama.com) | Only for local models. |
+
+### Step 1. Get the code
 
 ```
 git clone https://github.com/No-ones-studio/no-ones-ai-bundle.git
 cd no-ones-ai-bundle
+```
+
+`main` holds the latest release. Each release also has a tag (`git tag` lists them; see [CHANGELOG.md](CHANGELOG.md)).
+
+### Step 2. Install the `notostack` command
+
+Linux and macOS:
+
+```
 sh install.sh
-notostack install --dry-run
-notostack install
 ```
 
 Windows (PowerShell):
 
 ```
-git clone https://github.com/No-ones-studio/no-ones-ai-bundle.git
-cd no-ones-ai-bundle
 powershell -ExecutionPolicy Bypass -File install.ps1
-notostack install --dry-run
-notostack install
 ```
 
-The script installs the `notostack` command. If your shell then cannot find it, add the PATH line the script printed. `notostack install` is the step that touches Claude Code, and it asks before each change:
+The script prints a plan (install uv if missing, install notostack with `uv tool install`, run `notostack doctor`) and asks `[y/N]`. Add `--dry-run` (`-DryRun`) to see the plan without doing anything. It does not touch `~/.claude` and does not edit your shell profile.
+
+If your shell then says `notostack: command not found`, add the PATH line the script printed (on Linux and macOS usually `export PATH="$HOME/.local/bin:$PATH"` in your shell profile) and open a new terminal.
+
+### Step 3. Check your machine
+
+```
+notostack doctor
+```
+
+Every line is `OK`, `WARN` or `FAIL`. A healthy machine before wiring looks like this:
+
+```
+OK   platform: Linux x86_64
+OK   python: 3.14.0 (>= 3.10 required)
+OK   uv: uv 0.11.23 (x86_64-unknown-linux-gnu)
+OK   notostack on PATH: found
+OK   claude: 2.1.352 (Claude Code); all 8 flags notostack uses are present
+OK   hook: not installed
+```
+
+`WARN claude` means Claude Code is missing or lacks a flag notostack uses; install or update Claude Code first if you want the hook and the Claude tiers.
+
+### Step 4. Preview the changes to Claude Code
+
+```
+notostack install --dry-run
+```
+
+This prints every change as a diff and writes nothing. These are the only things `notostack install` can change:
 
 | What it changes | Where |
 |---|---|
@@ -50,13 +90,60 @@ The script installs the `notostack` command. If your shell then cannot find it, 
 | the gateway, only if you answer yes to "Install the gateway?" or pass `--accept-license litellm` (not on Windows) | `~/.notostack/gateway` (about 600 to 700 MB) |
 | a record of the above | `~/.notostack/manifest.json` |
 
-To undo everything, from the clone:
+### Step 5. Wire Claude Code
+
+Pick one:
+
+```
+notostack install --yes --only hook    # the hook only: a good start
+notostack install                      # asks item by item: hook, CLAUDE.md block, gateway
+```
+
+Then start a new Claude Code session, so it loads the hook. `notostack doctor` now shows `OK hook: installed in .../settings.json`.
+
+### Step 6. See it work
+
+Use Claude Code as usual. Each time Claude starts a subagent (the `Agent` tool), the hook decides its model and appends one line to `~/.notostack/hook_log.jsonl` (no prompt text, owner-only file). After a session:
+
+```
+notostack report --days 1
+```
+
+shows your Claude Code usage per model at list prices and the hook's decisions. See "Measuring" below for what the numbers mean and what they do not.
+
+### Step 7 (optional). Local and free models
+
+- Local: install Ollama, pull a model, and add it to `~/.notostack/models.json` (example under "Running a task"). Then `notostack run --task-type explain "..."` routes small tasks to it.
+- Free cloud APIs and a single local endpoint: the LiteLLM gateway (Linux and macOS). Install it with `notostack install --only gateway` (it shows the license and asks), store keys with `notostack secret set NAME` (needs the `--secrets` install option), and run `notostack gateway start`. See "Gateway" and "Secrets" below.
+
+### Step 8. Keep it up to date
+
+```
+git pull
+sh install.sh            # Windows: powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+The hook picks up the new version without running `notostack install` again. Read the release's "Upgrade notes" in [CHANGELOG.md](CHANGELOG.md); some releases ask you to run `notostack install` once to refresh the CLAUDE.md block.
+
+### Step 9. Undo everything
 
 ```
 sh install.sh --uninstall          # Windows: powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
-That runs `notostack uninstall`, then removes the tool. uv stays. Your ledger and stored secrets are kept (see below).
+That runs `notostack uninstall` (removes the hook, the CLAUDE.md block and the gateway, exactly as recorded in `~/.notostack/manifest.json`), then removes the tool. uv stays. Your usage data stays too: `uninstall` prints the paths of the hook log and the ledger it kept, and you can delete them, and then `~/.notostack`, yourself. Stored secrets are kept unless you pass `--purge-secrets` to `notostack uninstall`.
+
+### Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| `notostack: command not found` | Add the PATH line the install script printed; open a new terminal. |
+| `doctor` warns about `claude` | Install or update Claude Code and log in (`claude auth login`). |
+| No lines appear in `hook_log.jsonl` | Start a new Claude Code session. Hooks are off under `disableAllHooks`, `--bare` and managed `allowManagedHooksOnly`. Check `notostack doctor`. |
+| In auto mode, a subagent call is first refused with "a hook changed this call's input" | Expected: Claude Code's auto-mode check sees the model the hook set and asks for the call to be sent again with it; the second call runs. |
+| The gateway is not offered on Windows | By design; see Known limits. |
+
+### Install script options
 
 Both scripts print the plan and ask `[y/N]` before changing anything. They install the tool only: they do not edit `~/.claude` and do not run `notostack install`; they end by printing `next: notostack install --dry-run`. Options:
 
@@ -68,6 +155,7 @@ Both scripts print the plan and ask `[y/N]` before changing anything. They insta
 | `--uninstall` | `-Uninstall` | run `notostack uninstall --yes` first (stops if it fails), then remove the tool; uv is left in place |
 
 If uv is missing, the scripts download Astral's installer for uv 0.11.23, check its SHA-256 against a hash pinned in the script, and only then run it. That installer prints its own messages (where it put uv, and a PATH hint); they come from uv, not notostack. They do not edit shell profiles; they print the PATH line to add. Set `NOTOSTACK_SOURCE` to install from a directory other than the clone.
+
 
 ## Wiring Claude Code: `notostack install` and `uninstall`
 
@@ -257,13 +345,13 @@ uv run python -m unittest discover -s tests
 - The routing hook lives inside Claude Code's own `hooks` key, which the owned `_notostack` key cannot cover. The manifest records the exact group added. Install then uninstall is byte-identical for a file laid out the way a JSON writer lays it out (indent, key order, non-ASCII and final newline are kept) that nothing else rewrote in between. A file with hand-compacted parts is re-laid-out on install (the dry run prints a note and the diff) and uninstall cannot restore that layout. Observed on Claude Code 2.1.337 in a throwaway home: when Claude Code rewrites `settings.json` it uses a 2-space indent, keeps non-ASCII, adds a final newline and reorders keys, and a hook group comes back value-identical. After such a rewrite, uninstall removes exactly notostack's group and leaves the file as Claude Code wrote it, so the bytes differ from the original. This was observed on Linux with one Claude Code version only.
 - The hook is turned off by `disableAllHooks`, `--bare` and the managed `allowManagedHooksOnly`. The CLAUDE.md advice still applies then.
 - The hook sets a model on subagent calls that name none. That model can be higher than the session's own model, which the subagent would otherwise inherit.
-- The hook returns `updatedInput` without a permission decision. Claude Code's docs say auto mode can deny a call changed this way. Auto mode was not tested with the hook.
+- The hook returns `updatedInput` without a permission decision. In auto mode (seen on Claude Code 2.1.352, 2026-12-18), a subagent call the hook changed is not run at first: Claude Code reports that a hook changed the input after the auto-mode review and asks for the call to be sent again with the changed input, which then runs. One extra round trip per changed call; nothing is blocked. The hook sees both calls, so the decision log has two records for such a call: one changed, then one unchanged.
 - The no-model rule and auto mode are to be revisited when the ledger has real data.
 - The `subagents` table and the 4-characters-per-token size estimate are untuned defaults.
 - The hook command records the absolute path of the Python that ran the install. If notostack moves, install again. A hook that fails to launch never exits 2 (Claude Code's block code): a missing module exits 1, and a missing Python has no exit status at all (tested). Claude Code's docs say such failures do not block unless the hook sets `onFailure: "block"`, which notostack never does. A launch failure inside a live Claude Code session was not tested.
 - `uninstall` never deletes the ledger, a catalog override or the `claude/` working directory in `<home>`, so `<home>` stays when they exist. An older notostack than the one that wrote a manifest is not supported. If the manifest is lost, `install` finds notostack's group and block already in the files, adds nothing and adopts them into a new manifest; a later `uninstall` then removes them but cannot know whether it created the `hooks` containers or `CLAUDE.md`, so it leaves an empty `"PreToolUse": []` and an empty `CLAUDE.md` behind.
 - Only `~/.claude` is used. A Claude Code config directory set elsewhere is not detected.
-- The hook and the Claude tier adapter were verified against Claude Code 2.1.339 only, on Linux. A live stream-json call showed the hook firing on 2.1.339 and lowering a `sonnet` subagent to `haiku`; earlier proofs were on 2.1.337 and 2.1.335. notostack checks behaviour, not the version (see "Claude tiers"). If a Claude Code update changed the hook's input or output format, the hook would stop routing (it fails open: Claude Code runs the subagent unchanged); `notostack doctor` cannot see that, so recheck the hook after a large Claude Code update. Claude Code itself was not run on macOS or Windows; the hook and the adapter are tested there with a stub `claude` only.
+- The hook was seen live on Linux only: lowering a `sonnet` subagent to `haiku` on Claude Code 2.1.339 (stream-json call; earlier proofs on 2.1.337 and 2.1.335), and on 2.1.352 (2026-12-18) setting `haiku` on subagent calls that named no model, lowering a `sonnet` request to `haiku`, and logging its decisions. The Claude tier adapter was last run for real on 2.1.339. notostack checks behaviour, not the version (see "Claude tiers"). If a Claude Code update changed the hook's input or output format, the hook would stop routing (it fails open: Claude Code runs the subagent unchanged); `notostack doctor` cannot see that, so recheck the hook after a large Claude Code update. Claude Code itself was not run on macOS or Windows; the hook and the adapter are tested there with a stub `claude` only.
 - Marked text blocks (CLAUDE.md and env files) are for text files only. Their content must not contain its own begin or end marker line.
 - Consent: `notostack consent <tool>` shows the license and asks; only `yes` or `y` (any case, surrounding spaces ignored) accepts. `--accept-license` accepts without prompting; the license text is still printed. Without a TTY and without the flag, it declines and exits 1. Consent is recorded per tool and version, and a version change needs a new prompt.
 - Consent accepted by `notostack consent` alone is not persisted. The gateway install, through `notostack install`, records consent in its manifest entry.

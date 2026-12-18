@@ -26,11 +26,11 @@
 | `prices.py` | Loads `data/prices.json` (list prices, USD per million tokens) and prices one response's token counts; unknown models have no price. |
 | `report.py`, `report_render.py`, `report_cli.py` | `notostack report`: usage per model, hook decisions joined to their subagents with a counterfactual on the requested model (or an explicit `--baseline`, labelled as assumed), and the ledger; text and JSON output. Read-only. |
 | `setup_cli.py` | `install` and `uninstall`. Plans each change as a diff (`claude_hooks.plan_hook`, the rendered CLAUDE.md block), asks per item or applies with `--yes`, calls the pieces' own `install`, and on uninstall calls them in reverse order (`gateway`, `shared_rules`, `claude_hooks`), then deletes an empty manifest and `<home>`. `GATEWAY_SUPPORTED` is false on Windows. |
-| `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries the home directory and clock so tests can inject them. |
+| `cli.py` | Entry point. Builds the parser, dispatches. `Context` carries everything that touches the machine (terminal, clocks, directories, adapters, secrets, gateway commands) so tests can replace it. |
 
 `chat/` at the repository root is text only (README and Project instructions for claude.ai). It is not part of the package, and `tests/test_chat_pack.py` checks its model table against the router.
 
-Other modules (`doctor`, `consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
+Other modules (`consent`, `manifest`, `markers`, `jsonkey`, `registry`, `paths`, `textfile`) belong to Phase 0. `manifest` also has `read_manifest` and `update_manifest` (lock on `manifest.json.lock`, atomic write) and the optional `secrets` list.
 
 ## Data flow
 

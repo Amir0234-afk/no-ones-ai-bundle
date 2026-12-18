@@ -116,7 +116,7 @@ def _plan_items(home: Path, claude: Path, wanted: frozenset[str]) -> list[Item]:
     if not wanted & {HOOK_ITEM, RULES_ITEM}:
         return []
     if not claude.is_dir():
-        raise claude_hooks.HooksError(f"{claude} not found: is Claude Code installed?")
+        raise claude_hooks.HooksError(claude_hooks.missing_claude_message(claude))
     manifest = read_manifest(home)
     planned = []
     if HOOK_ITEM in wanted:

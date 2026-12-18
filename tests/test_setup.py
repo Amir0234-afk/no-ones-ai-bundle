@@ -451,6 +451,13 @@ class DryRunTests(Sandbox):
         self.assertIn(f"delete {self.settings} (notostack created it", out)
         self.assertIn(f"delete {self.rules} (notostack created it", out)
 
+    def test_missing_claude_directory_says_what_to_do_next(self):
+        self.claude.rmdir()
+        code, _, err = self.run_cli("install", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("start `claude` once", err)
+        self.assertIn("notostack install", err)
+
 
 class InteractiveTests(Sandbox):
     @OFFERS_GATEWAY

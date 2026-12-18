@@ -15,6 +15,8 @@
 - Fix: two hooks that rotate a full `hook_log.jsonl` at the same time no longer lose the log that was just rotated, and a record is kept when the log cannot be rotated.
 - `notostack uninstall --dry-run` shows each file's change as a diff, like `install --dry-run`, and names the files it would delete.
 - Fix: `notostack report` no longer shows an unknown cost for Claude Code's own `<synthetic>` messages, which have no tokens.
+- `install` without a `~/.claude` directory now says what to do next.
+- SOT and ARCHITECTURE corrected where they had fallen behind the code (ledger schema, test count, Claude Code pin, missing commands, modules and files).
 - README: says that calls running at the same time can go over a budget.
 
 Upgrade notes: the hook changes fewer calls than before, so subagent spend can go up. If you have your own `<home>/rules.json`, its `"*"` entry has no effect now, and a `general-purpose` entry still routes that type: delete the entry to stop it. If you installed the CLAUDE.md block, run `notostack install` once to refresh it. Hook log records from before and after this version are not comparable.

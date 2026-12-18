@@ -33,6 +33,11 @@ def claude_dir() -> Path:
     return Path.home() / CLAUDE_DIRNAME
 
 
+def missing_claude_message(claude: Path) -> str:
+    return (f"{claude} not found: is Claude Code installed? If it is, start `claude` once to create the directory, "
+            "then run `notostack install` again")
+
+
 def hook_group(home: Path, python: str = sys.executable) -> dict[str, Any]:
     # Exec form (command plus args): no shell, so paths with spaces need no quoting on any OS.
     return {
@@ -138,7 +143,7 @@ def install(home: Path, claude: Path | None = None, python: str = sys.executable
     """Add (or refresh) the hook group in <claude>/settings.json. The CLAUDE.md block is shared_rules'."""
     claude = claude_dir() if claude is None else claude
     if not claude.is_dir():
-        raise HooksError(f"{claude} not found: is Claude Code installed?")
+        raise HooksError(missing_claude_message(claude))
     settings = claude / SETTINGS_FILENAME
     group = hook_group(home, python)
 
